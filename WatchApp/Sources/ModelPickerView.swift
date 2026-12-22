@@ -16,11 +16,25 @@ struct ModelPickerView: View {
     @State private var effortTarget: WatchModelTarget?
     @State private var selectingModel: String?
 
+    private var currentSelection: DSHModelSelection? {
+        response?.current?.lastUsed ?? response?.catalog?.defaultSelection
+    }
+
+    private func isCurrent(provider: String, model: DSHModelInfo) -> Bool {
+        currentSelection?.provider == provider && currentSelection?.model == model.id
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 Text("切换模型")
                     .font(.headline)
+                if let current = currentSelection {
+                    Text("当前：\(current.provider ?? "—") / \(current.model ?? "—")")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
                 if let errorMessage {
                     Text(errorMessage)
                         .font(.caption2)
@@ -53,6 +67,10 @@ struct ModelPickerView: View {
                                         Spacer(minLength: 0)
                                         if selectingModel == model.id {
                                             ProgressView().controlSize(.mini)
+                                        } else if isCurrent(provider: group.id, model: model) {
+                                            Image(systemName: "checkmark")
+                                                .font(.caption2)
+                                                .foregroundStyle(Color.accentColor)
                                         }
                                     }
                                     .padding(6)
