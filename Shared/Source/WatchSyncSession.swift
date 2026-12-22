@@ -107,8 +107,8 @@ final class DSHWatchSyncSession: NSObject, WCSessionDelegate {
         } else {
             publish("Apple Watch 连接已激活")
         }
-        if let context = session.receivedApplicationContext as? [String: Any],
-           let rawURL = context["serverURL"] as? String,
+        let context = session.receivedApplicationContext
+        if let rawURL = context["serverURL"] as? String,
            let url = DSHConfig.normalizedServerURL(from: rawURL),
            let token = context["token"] as? String,
            !token.isEmpty {

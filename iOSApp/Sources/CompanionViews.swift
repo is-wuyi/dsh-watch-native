@@ -1,5 +1,6 @@
 import SwiftUI
 
+@main
 struct DSHCompanionApp: App {
     @StateObject private var model = CompanionModel()
 
