@@ -1,0 +1,297 @@
+import SwiftUI
+import PhotosUI
+import UIKit
+
+struct WatchChatView: View {
+    @StateObject private var store: ChatStore
+    @EnvironmentObject private var app: WatchAppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var showRename = false
+    @State private var showArchiveConfirm = false
+    @State private var photoItems: [PhotosPickerItem] = []
+
+    init(route: WatchRoute, client: DSHClient) {
+        _store = StateObject(wrappedValue: ChatStore(client: client, sessionId: route.sessionId, title: route.title))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            statusArea
+            messages
+        }
+        .safeAreaInset(edge: .bottom) { composer }
+        .environmentObject(store)
+        .navigationTitle(store.title)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        showRename = true
+                    } label: {
+                        Label("重命名", systemImage: "pencil")
+                    }
+                    Button {
+                        store.showModelPicker = true
+                    } label: {
+                        Label("切换模型", systemImage: "cpu")
+                    }
+                    Button(role: .destructive) {
+                        showArchiveConfirm = true
+                    } label: {
+                        Label("归档会话", systemImage: "archivebox")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+            }
+        }
+        .task { store.start() }
+        .onDisappear { store.stopPolling() }
+        .onChange(of: photoItems) { _, items in
+            Task { await loadPhotos(items) }
+        }
+        .sheet(item: $store.presentedInteraction) { interaction in
+            InteractionSheet(interaction: interaction)
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $store.showModelPicker) {
+            ModelPickerView(client: store.client, sessionId: store.sessionId)
+        }
+        .sheet(isPresented: $showRename) {
+            WatchRenameView(initialTitle: store.title) { newTitle in
+                await store.rename(to: newTitle)
+            }
+        }
+        .confirmationDialog("归档这个会话？", isPresented: $showArchiveConfirm, titleVisibility: .visible) {
+            Button("归档", role: .destructive) {
+                Task {
+                    if await store.archiveSession() { dismiss() }
+                }
+            }
+            Button("取消", role: .cancel) { }
+        } message: {
+            Text("归档后会话会从首页列表中移除。")
+        }
+        .alert("提示", isPresented: Binding(get: { store.alertMessage != nil }, set: { if !$0 { store.alertMessage = nil } })) {
+            Button("好", role: .cancel) { }
+        } message: {
+            Text(store.alertMessage ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private var statusArea: some View {
+        if store.isConnecting && store.events.isEmpty {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text("正在连接会话…")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+        } else if store.running || !store.interactions.isEmpty || store.errorMessage != nil {
+            VStack(spacing: 4) {
+                if let error = store.errorMessage {
+                    Text(error)
+                        .font(.caption2)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if store.running {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text(store.queueCount > 0 ? "回复中 · 队列 \(store.queueCount)" : "正在回复…")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Button("停止") {
+                            Task { await store.cancelResponse() }
+                        }
+                        .font(.caption2)
+                        .buttonStyle(.bordered)
+                        .disabled(store.stopping)
+                    }
+                }
+                if !store.interactions.isEmpty {
+                    Button {
+                        store.presentedInteraction = store.interactions.first
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "hand.raised.fill")
+                            Text(store.interactions.contains(where: \.isApproval) ? "有操作需要审批" : "有问题需要回答")
+                            Spacer(minLength: 0)
+                            Text("\(store.interactions.count)")
+                                .font(.caption2)
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(Color.orange.opacity(0.22), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+        }
+    }
+
+    private var messages: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    if store.hasOlder {
+                        Button {
+                            Task { await store.loadOlder() }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if store.isLoadingOlder { ProgressView().controlSize(.mini) }
+                                Text(store.isLoadingOlder ? "加载中…" : "加载更早的消息")
+                            }
+                            .font(.caption2)
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(store.isLoadingOlder)
+                    }
+                    ForEach(Array(store.events.enumerated()), id: \.offset) { _, event in
+                        WatchChatEventRow(event: event)
+                    }
+                    WatchLiveMessageView()
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
+            }
+            .onChange(of: store.scrollTick) { _, _ in
+                withAnimation(.easeOut(duration: 0.12)) {
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                }
+            }
+            .onAppear {
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
+        }
+    }
+
+    private var composer: some View {
+        VStack(spacing: 5) {
+            if !store.pendingImages.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(store.pendingImages) { pending in
+                            ZStack(alignment: .topTrailing) {
+                                if let image = UIImage(data: pending.data) {
+                                    Image(uiImage: image)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 42, height: 42)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                }
+                                Button {
+                                    store.removePendingImage(pending.id)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.caption)
+                                        .symbolRenderingMode(.palette)
+                                        .foregroundStyle(.white, .black)
+                                }
+                                .buttonStyle(.plain)
+                                .offset(x: 4, y: -4)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+            }
+            HStack(alignment: .bottom, spacing: 5) {
+                PhotosPicker(selection: $photoItems, maxSelectionCount: 3, matching: .images) {
+                    Image(systemName: "photo")
+                        .font(.footnote)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+
+                TextField("输入消息…", text: $store.draft, axis: .vertical)
+                    .lineLimit(1...4)
+                    .font(.footnote)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 7)
+                    .background(Color.white.opacity(0.09), in: Capsule())
+
+                Button {
+                    Task { await store.send() }
+                } label: {
+                    if store.sending {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "arrow.up")
+                            .font(.footnote.weight(.bold))
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!store.canSend || store.sending)
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
+        .background(.ultraThinMaterial)
+    }
+
+    @MainActor
+    private func loadPhotos(_ items: [PhotosPickerItem]) async {
+        guard !items.isEmpty else { return }
+        for item in items {
+            if let data = try? await item.loadTransferable(type: Data.self) {
+                store.addPendingImageData(data)
+            }
+        }
+        photoItems = []
+    }
+}
+
+struct WatchRenameView: View {
+    let onSave: (String) async -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var title: String
+    @State private var saving = false
+
+    init(initialTitle: String, onSave: @escaping (String) async -> Bool) {
+        self.onSave = onSave
+        _title = State(initialValue: initialTitle)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("重命名会话")
+                    .font(.headline)
+                TextField("会话标题", text: $title)
+                    .font(.footnote)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 7)
+                    .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                HStack {
+                    Button("取消") { dismiss() }
+                    Spacer()
+                    Button {
+                        Task {
+                            saving = true
+                            let ok = await onSave(title)
+                            saving = false
+                            if ok { dismiss() }
+                        }
+                    } label: {
+                        if saving { ProgressView().controlSize(.mini) } else { Text("保存") }
+                    }
+                    .disabled(saving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+}

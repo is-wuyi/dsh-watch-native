@@ -1,0 +1,61 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: |
+          xcodebuild -version
+          xcrun --sdk watchos --show-sdk-version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build iOS app (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project DSHWatch.xcodeproj -scheme DSHWatch -configuration Release -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/build-ios" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee /tmp/ios-build.log
+
+      - name: Build watchOS app (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project DSHWatch.xcodeproj -scheme DSHWatchWatch -configuration Release -sdk watchos -derivedDataPath "$RUNNER_TEMP/build-watch" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee /tmp/watch-build.log
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          IOS_APP=$(find "$RUNNER_TEMP/build-ios/Build/Products" -maxdepth 2 -type d -name 'DSHWatch.app' | head -1)
+          WATCH_APP=$(find "$RUNNER_TEMP/build-watch/Build/Products" -maxdepth 2 -type d -name 'DSHWatchWatch.app' | head -1)
+          echo "iOS app: $IOS_APP"
+          echo "Watch app: $WATCH_APP"
+          if [ -z "$IOS_APP" ] || [ -z "$WATCH_APP" ]; then echo 'missing app bundle'; exit 1; fi
+          rm -rf build && mkdir -p build/Payload
+          cp -R "$IOS_APP" build/Payload/DSHWatch.app
+          mkdir -p build/Payload/DSHWatch.app/Watch
+          cp -R "$WATCH_APP" build/Payload/DSHWatch.app/Watch/DSHWatchWatch.app
+          (cd build && zip -qry DSHWatch.ipa Payload)
+          ls -lh build/DSHWatch.ipa
+          unzip -l build/DSHWatch.ipa | head -20
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSHWatch-unsigned-ipa
+          path: build/DSHWatch.ipa
+          if-no-files-found: error
