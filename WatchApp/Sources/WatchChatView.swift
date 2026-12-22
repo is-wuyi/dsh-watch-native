@@ -199,34 +199,44 @@ struct WatchChatView: View {
                     .padding(.horizontal, 4)
                 }
             }
-            HStack(alignment: .bottom, spacing: 5) {
+            HStack(alignment: .center, spacing: 5) {
                 PhotosPicker(selection: $photoItems, maxSelectionCount: 3, matching: .images) {
                     Image(systemName: "photo")
-                        .font(.footnote)
+                        .font(.system(size: 15, weight: .medium))
+                        .frame(width: 30, height: 30)
+                        .background(Color.white.opacity(0.09), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
 
-                TextField("输入消息…", text: $store.draft, axis: .vertical)
-                    .lineLimit(1...4)
+                TextField("输入消息…", text: $store.draft)
                     .font(.footnote)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
                     .background(Color.white.opacity(0.09), in: Capsule())
+                    .layoutPriority(1)
 
                 Button {
                     Task { await store.send() }
                 } label: {
-                    if store.sending {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Image(systemName: "arrow.up")
-                            .font(.footnote.weight(.bold))
+                    Group {
+                        if store.sending {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "arrow.up")
+                                .font(.footnote.weight(.bold))
+                        }
                     }
+                    .frame(width: 32, height: 32)
+                    .foregroundStyle(store.canSend && !store.sending ? Color.white : Color.secondary)
+                    .background(
+                        Circle().fill(store.canSend && !store.sending ? Color.accentColor : Color.white.opacity(0.12))
+                    )
+                    .contentShape(Circle())
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
                 .disabled(!store.canSend || store.sending)
             }
         }
