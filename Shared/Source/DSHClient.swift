@@ -37,8 +37,9 @@ enum DSHClientError: LocalizedError {
         case .invalidURL: return "服务器地址无效"
         case .network(let message): return "网络错误：\(message)"
         case .server(let status, let message):
+            if !message.isEmpty { return message }
             if status == 401 { return "登录已失效，请重新登录" }
-            return message.isEmpty ? "服务器错误（\(status)）" : message
+            return "服务器错误（\(status)）"
         case .decoding(let message): return "响应解析失败：\(message)"
         case .missingToken: return "服务器未返回登录凭据"
         case .missingAttachment: return "图片数据为空"
@@ -247,10 +248,11 @@ final class DSHClient {
         guard (200..<300).contains(http.statusCode) else {
             if let envelope = try? JSONDecoder().decode(DSHErrorEnvelope.self, from: data),
                let apiError = envelope.error {
+                if http.statusCode == 401 && requiresAuth { throw DSHClientError.unauthorized }
                 throw DSHClientError.server(status: http.statusCode, message: apiError.message ?? apiError.code ?? "请求失败")
             }
             let text = String(data: data, encoding: .utf8) ?? ""
-            if http.statusCode == 401 { throw DSHClientError.unauthorized }
+            if http.statusCode == 401 { throw requiresAuth ? DSHClientError.unauthorized : DSHClientError.server(status: 401, message: text.isEmpty ? "密码不正确" : String(text.prefix(240))) }
             throw DSHClientError.server(status: http.statusCode, message: String(text.prefix(240)))
         }
         do {

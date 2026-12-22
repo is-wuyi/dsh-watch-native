@@ -1,0 +1,77 @@
+name: Simulator smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen (prebuilt)
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 3 -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-dist"
+          echo "$RUNNER_TEMP/xcodegen-dist/xcodegen/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/xcodegen-dist/xcodegen/bin/xcodegen" --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build iOS simulator app
+        run: |
+          set -o pipefail
+          xcodebuild -project DSHWatch.xcodeproj -scheme DSHWatch -configuration Debug -sdk iphonesimulator -derivedDataPath "$RUNNER_TEMP/build-ios-sim" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee /tmp/ios-sim-build.log
+
+      - name: Build watchOS simulator app
+        run: |
+          set -o pipefail
+          xcodebuild -project DSHWatch.xcodeproj -scheme DSHWatchWatch -configuration Debug -sdk watchsimulator -derivedDataPath "$RUNNER_TEMP/build-watch-sim" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee /tmp/watch-sim-build.log
+
+      - name: Run in simulators and capture screenshots
+        run: |
+          set -euo pipefail
+          echo '--- runtimes'
+          xcrun simctl list runtimes
+          echo '--- available devices'
+          xcrun simctl list devices available | sed -n '1,80p'
+          IPHONE_UDID=$(xcrun simctl list devices available | grep -E '^ +iPhone ' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          WATCH_UDID=$(xcrun simctl list devices available | grep -E '^ +Apple Watch ' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          IOS_APP="$RUNNER_TEMP/build-ios-sim/Build/Products/Debug-iphonesimulator/DSHWatch.app"
+          WATCH_APP="$RUNNER_TEMP/build-watch-sim/Build/Products/Debug-watchsimulator/DSHWatchWatch.app"
+          echo "iphone=$IPHONE_UDID watch=$WATCH_UDID"
+          ls -d "$IOS_APP" "$WATCH_APP"
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          xcrun simctl boot "$IPHONE_UDID" || true
+          xcrun simctl bootstatus "$IPHONE_UDID" -b
+          xcrun simctl install "$IPHONE_UDID" "$IOS_APP"
+          xcrun simctl launch "$IPHONE_UDID" com.wuyi.dshwatch
+          sleep 5
+          xcrun simctl io "$IPHONE_UDID" screenshot "$RUNNER_TEMP/screenshots/iphone-login.png"
+          echo 'iPhone app launched and screenshot captured'
+          if [ -n "$WATCH_UDID" ]; then
+            xcrun simctl boot "$WATCH_UDID" || true
+            xcrun simctl bootstatus "$WATCH_UDID" -b
+            xcrun simctl install "$WATCH_UDID" "$WATCH_APP"
+            xcrun simctl launch "$WATCH_UDID" com.wuyi.dshwatch.watchkitapp
+            sleep 6
+            xcrun simctl io "$WATCH_UDID" screenshot "$RUNNER_TEMP/screenshots/watch-login.png"
+            echo 'Watch app launched and screenshot captured'
+          else
+            echo 'No watchOS simulator device available'; exit 1
+          fi
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: warn
