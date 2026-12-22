@@ -25,8 +25,13 @@ jobs:
           xcodebuild -version
           xcrun --sdk watchos --show-sdk-version
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Install XcodeGen (prebuilt)
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 3 -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-dist"
+          echo "$RUNNER_TEMP/xcodegen-dist/xcodegen/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/xcodegen-dist/xcodegen/bin/xcodegen" --version
 
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
@@ -35,12 +40,12 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project DSHWatch.xcodeproj -list
-          xcodebuild -project DSHWatch.xcodeproj -target DSHWatch -configuration Release -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/build-ios" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee /tmp/ios-build.log
+          xcodebuild -project DSHWatch.xcodeproj -scheme DSHWatch -configuration Release -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/build-ios" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee /tmp/ios-build.log
 
       - name: Build watchOS app (unsigned)
         run: |
           set -o pipefail
-          xcodebuild -project DSHWatch.xcodeproj -target DSHWatchWatch -configuration Release -sdk watchos -derivedDataPath "$RUNNER_TEMP/build-watch" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee /tmp/watch-build.log
+          xcodebuild -project DSHWatch.xcodeproj -scheme DSHWatchWatch -configuration Release -sdk watchos -derivedDataPath "$RUNNER_TEMP/build-watch" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee /tmp/watch-build.log
 
       - name: Package unsigned IPA
         run: |
