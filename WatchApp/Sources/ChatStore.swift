@@ -215,13 +215,12 @@ final class ChatStore: ObservableObject {
         do {
             let response = try await client.page(sessionId: sessionId, beforeSeq: beforeSeq)
             let incoming = response.events ?? []
-            var seen = Set(events.compactMap { $0.sessionSeq }.map { "\($0):\($0)" })
+            var seen = Set(events.compactMap { $0.sessionSeq })
             var older: [DSHChatEvent] = []
             for event in incoming {
                 if let seq = event.sessionSeq {
-                    let key = "\(seq):\(seq)"
-                    if seen.contains(key) { continue }
-                    seen.insert(key)
+                    if seen.contains(seq) { continue }
+                    seen.insert(seq)
                 }
                 older.append(event)
             }
