@@ -75,5 +75,6 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.wuyi.dshwatch
+        NSPhotoLibraryUsageDescription: "选择要发送给 DSH 的图片。"
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

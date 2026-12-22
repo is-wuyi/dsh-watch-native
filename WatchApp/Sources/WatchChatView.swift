@@ -9,6 +9,7 @@ struct WatchChatView: View {
     @State private var showActions = false
     @State private var showRename = false
     @State private var showArchiveConfirm = false
+    @State private var showPhotoPicker = false
     @State private var photoItems: [PhotosPickerItem] = []
 
     init(route: WatchRoute, client: DSHClient) {
@@ -200,14 +201,17 @@ struct WatchChatView: View {
                 }
             }
             HStack(alignment: .center, spacing: 5) {
-                PhotosPicker(selection: $photoItems, maxSelectionCount: 3, matching: .images) {
+                Button {
+                    showPhotoPicker = true
+                } label: {
                     Image(systemName: "photo")
                         .font(.system(size: 15, weight: .medium))
-                        .frame(width: 30, height: 30)
+                        .frame(width: 32, height: 32)
                         .background(Color.white.opacity(0.09), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
+                .accessibilityLabel("添加图片")
 
                 TextField("输入消息…", text: $store.draft)
                     .font(.footnote)
@@ -243,6 +247,7 @@ struct WatchChatView: View {
         .padding(.horizontal, 4)
         .padding(.vertical, 4)
         .background(.ultraThinMaterial)
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems, maxSelectionCount: 3, matching: .images)
     }
 
     @MainActor
