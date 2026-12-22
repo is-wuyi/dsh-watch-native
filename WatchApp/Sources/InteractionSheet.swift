@@ -129,8 +129,8 @@ struct InteractionSheet: View {
                             }
                             .buttonStyle(.plain)
                         }
-                    } else if question.multiSelect != true {
-                        Text("请选择一个选项")
+                    } else {
+                        Text("请在下方输入回答")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -158,7 +158,13 @@ struct InteractionSheet: View {
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(submitting)
+            .disabled(submitting || !canSubmitQuestion)
+            if !canSubmitQuestion {
+                Text("每个问题至少选择一个选项或填写补充回答")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Button {
                 Task { await cancelQuestion() }
             } label: {
@@ -168,6 +174,14 @@ struct InteractionSheet: View {
             .font(.caption2)
             .foregroundStyle(.secondary)
             .disabled(submitting)
+        }
+    }
+
+    private var canSubmitQuestion: Bool {
+        interaction.questions.isEmpty || interaction.questions.allSatisfy { question in
+            let hasSelection = !(selected[question.id] ?? []).isEmpty
+            let text = (custom[question.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return hasSelection || !text.isEmpty
         }
     }
 
@@ -197,7 +211,7 @@ struct InteractionSheet: View {
 
     @MainActor
     private func submitQuestion() async {
-        guard !submitting else { return }
+        guard !submitting, canSubmitQuestion else { return }
         submitting = true
         defer { submitting = false }
         let answers = interaction.questions.map { question in

@@ -8,7 +8,7 @@ struct WatchRoute: Hashable {
 
 @MainActor
 final class WatchAppModel: ObservableObject {
-    enum Phase { case booting, signedOut, ready }
+    enum Phase: Equatable { case booting, signedOut, ready }
 
     @Published var phase: Phase = .booting
     @Published var home: DSHHome?

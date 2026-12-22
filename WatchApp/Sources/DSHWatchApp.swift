@@ -41,5 +41,10 @@ struct WatchRootView: View {
             }
         }
         .task { await app.bootstrap() }
+        .onChange(of: app.path) { _, newPath in
+            if newPath.isEmpty, app.phase == .ready {
+                Task { await app.loadHome() }
+            }
+        }
     }
 }

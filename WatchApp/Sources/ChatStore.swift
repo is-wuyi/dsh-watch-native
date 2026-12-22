@@ -69,10 +69,11 @@ final class ChatStore: ObservableObject {
     }
 
     private func run() async {
+        let watcherId = UUID().uuidString
         while !Task.isCancelled {
             do {
                 isConnecting = true
-                let opened = try await client.open(sessionId: sessionId, watcherId: UUID().uuidString)
+                let opened = try await client.open(sessionId: sessionId, watcherId: watcherId)
                 guard let newSubscriptionId = opened.subscriptionId, !newSubscriptionId.isEmpty else {
                     throw DSHClientError.server(status: 502, message: opened.state ?? "无法打开会话")
                 }
@@ -114,11 +115,27 @@ final class ChatStore: ObservableObject {
                 }
                 for nested in event.events ?? [] { handleInteractionEvent(nested) }
                 scrollTick += 1
-            case "user/message", "assistant/message", "tool/call", "tool/result", "turn/start", "turn/end":
+            case "user/message", "assistant/message", "tool/call", "tool/result":
                 if let seq = event.sessionSeq, events.contains(where: { $0.sessionSeq == seq && $0.type == event.type }) {
                     continue
                 }
                 events.append(event)
+                scrollTick += 1
+            case "turn/start":
+                if let seq = event.sessionSeq, events.contains(where: { $0.sessionSeq == seq && $0.type == event.type }) {
+                    continue
+                }
+                events.append(event)
+                running = true
+                if queueCount > 0 { queueCount -= 1 }
+                scrollTick += 1
+            case "turn/end":
+                if let seq = event.sessionSeq, events.contains(where: { $0.sessionSeq == seq && $0.type == event.type }) {
+                    continue
+                }
+                events.append(event)
+                running = false
+                clearLive()
                 scrollTick += 1
             case "live-reset":
                 liveAttemptId = event.attemptId
@@ -139,7 +156,7 @@ final class ChatStore: ObservableObject {
                 running = event.running ?? false
                 active = event.active ?? false
                 queueCount = event.queueCount ?? 0
-                if !running { liveAttemptId = nil }
+                if !running { clearLive() }
             case "interaction":
                 handleInteractionEvent(event)
             case "interaction-resolved":
@@ -189,7 +206,12 @@ final class ChatStore: ObservableObject {
             try await client.prompt(sessionId: sessionId, text: text, images: images, mode: "queue", timeZone: TimeZone.current.identifier)
             draft = ""
             pendingImages = []
-            running = true
+            if running {
+                queueCount += 1
+            } else {
+                queueCount = 0
+                running = true
+            }
             alertMessage = nil
         } catch {
             alertMessage = error.localizedDescription
