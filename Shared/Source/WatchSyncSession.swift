@@ -13,6 +13,7 @@ struct DSHWatchSyncState {
 final class DSHWatchSyncSession: NSObject, WCSessionDelegate {
     var onStateChange: ((DSHWatchSyncState) -> Void)?
     var onIncomingCredentials: ((URL, String) -> Void)?
+    var onLoggedOut: (() -> Void)?
 
     private var pendingCredentials: (serverURL: URL, token: String)?
     private var pendingLogout = false
@@ -108,7 +109,9 @@ final class DSHWatchSyncSession: NSObject, WCSessionDelegate {
             publish("Apple Watch 连接已激活")
         }
         let context = session.receivedApplicationContext
-        if let rawURL = context["serverURL"] as? String,
+        if context["loggedOut"] as? Bool == true {
+            DispatchQueue.main.async { self.onLoggedOut?() }
+        } else if let rawURL = context["serverURL"] as? String,
            let url = DSHConfig.normalizedServerURL(from: rawURL),
            let token = context["token"] as? String,
            !token.isEmpty {
@@ -137,6 +140,10 @@ final class DSHWatchSyncSession: NSObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        if applicationContext["loggedOut"] as? Bool == true {
+            DispatchQueue.main.async { self.onLoggedOut?() }
+            return
+        }
         guard let rawURL = applicationContext["serverURL"] as? String,
               let url = DSHConfig.normalizedServerURL(from: rawURL),
               let token = applicationContext["token"] as? String,

@@ -34,6 +34,9 @@ final class WatchAppModel: ObservableObject {
         sync.onIncomingCredentials = { [weak self] serverURL, token in
             Task { @MainActor in self?.applyCredentials(serverURL: serverURL, token: token) }
         }
+        sync.onLoggedOut = { [weak self] in
+            Task { @MainActor in self?.signOut() }
+        }
         sync.activate()
     }
 
