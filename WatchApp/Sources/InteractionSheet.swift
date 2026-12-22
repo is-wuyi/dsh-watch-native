@@ -25,6 +25,11 @@ struct InteractionSheet: View {
                 Button("稍后") { dismiss() }
             }
         }
+        .alert("提示", isPresented: Binding(get: { store.alertMessage != nil }, set: { if !$0 { store.alertMessage = nil } })) {
+            Button("好", role: .cancel) { }
+        } message: {
+            Text(store.alertMessage ?? "")
+        }
         .onAppear {
             for question in interaction.questions where selected[question.id] == nil {
                 selected[question.id] = []
