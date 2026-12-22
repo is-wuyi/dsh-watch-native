@@ -9,7 +9,7 @@ permissions:
 jobs:
   smoke:
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,20 +35,27 @@ jobs:
           set -o pipefail
           xcodebuild -project DSHWatch.xcodeproj -scheme DSHWatchWatch -configuration Debug -sdk watchsimulator -derivedDataPath "$RUNNER_TEMP/build-watch-sim" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee /tmp/watch-sim-build.log
 
-      - name: Run in simulators and capture screenshots
+      - name: Launch iPhone app in simulator
+        timeout-minutes: 15
         run: |
           set -euo pipefail
-          echo '--- runtimes'
-          xcrun simctl list runtimes
-          echo '--- available devices'
-          xcrun simctl list devices available | sed -n '1,80p'
-          IPHONE_UDID=$(xcrun simctl list devices available | grep -E '^ +iPhone ' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-          WATCH_UDID=$(xcrun simctl list devices available | grep -E '^ +Apple Watch ' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-          IOS_APP="$RUNNER_TEMP/build-ios-sim/Build/Products/Debug-iphonesimulator/DSHWatch.app"
-          WATCH_APP="$RUNNER_TEMP/build-watch-sim/Build/Products/Debug-watchsimulator/DSHWatchWatch.app"
-          echo "iphone=$IPHONE_UDID watch=$WATCH_UDID"
-          ls -d "$IOS_APP" "$WATCH_APP"
           mkdir -p "$RUNNER_TEMP/screenshots"
+          echo '--- simulator pairs'
+          xcrun simctl list pairs
+          PAIR=$(xcrun simctl list pairs | grep -m1 'paired with iPhone' || true)
+          WATCH_UDID=$(echo "$PAIR" | grep -oE '[0-9A-F-]{36}' | sed -n '1p' || true)
+          IPHONE_UDID=$(echo "$PAIR" | grep -oE '[0-9A-F-]{36}' | sed -n '2p' || true)
+          if [ -z "$IPHONE_UDID" ]; then
+            IPHONE_UDID=$(xcrun simctl list devices available | grep -E '^ +iPhone ' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          fi
+          if [ -z "$WATCH_UDID" ]; then
+            WATCH_UDID=$(xcrun simctl list devices available | grep -E '^ +Apple Watch ' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+            xcrun simctl pair "$WATCH_UDID" "$IPHONE_UDID" || true
+          fi
+          echo "iphone=$IPHONE_UDID watch=$WATCH_UDID"
+          echo "IPHONE_UDID=$IPHONE_UDID" >> "$GITHUB_ENV"
+          echo "WATCH_UDID=$WATCH_UDID" >> "$GITHUB_ENV"
+          IOS_APP="$RUNNER_TEMP/build-ios-sim/Build/Products/Debug-iphonesimulator/DSHWatch.app"
           xcrun simctl boot "$IPHONE_UDID" || true
           xcrun simctl bootstatus "$IPHONE_UDID" -b
           xcrun simctl install "$IPHONE_UDID" "$IOS_APP"
@@ -56,17 +63,22 @@ jobs:
           sleep 5
           xcrun simctl io "$IPHONE_UDID" screenshot "$RUNNER_TEMP/screenshots/iphone-login.png"
           echo 'iPhone app launched and screenshot captured'
-          if [ -n "$WATCH_UDID" ]; then
-            xcrun simctl boot "$WATCH_UDID" || true
-            xcrun simctl bootstatus "$WATCH_UDID" -b
-            xcrun simctl install "$WATCH_UDID" "$WATCH_APP"
-            xcrun simctl launch "$WATCH_UDID" com.wuyi.dshwatch.watchkitapp
-            sleep 6
-            xcrun simctl io "$WATCH_UDID" screenshot "$RUNNER_TEMP/screenshots/watch-login.png"
-            echo 'Watch app launched and screenshot captured'
-          else
-            echo 'No watchOS simulator device available'; exit 1
-          fi
+
+      - name: Launch Watch app in simulator
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          echo "watch=$WATCH_UDID"
+          echo '--- boot watch'
+          xcrun simctl boot "$WATCH_UDID" || true
+          xcrun simctl bootstatus "$WATCH_UDID" -b
+          echo '--- watch booted'
+          WATCH_APP="$RUNNER_TEMP/build-watch-sim/Build/Products/Debug-watchsimulator/DSHWatchWatch.app"
+          xcrun simctl install "$WATCH_UDID" "$WATCH_APP"
+          xcrun simctl launch "$WATCH_UDID" com.wuyi.dshwatch.watchkitapp
+          sleep 8
+          xcrun simctl io "$WATCH_UDID" screenshot "$RUNNER_TEMP/screenshots/watch-login.png"
+          echo 'Watch app launched and screenshot captured'
 
       - name: Upload screenshots
         if: always()
