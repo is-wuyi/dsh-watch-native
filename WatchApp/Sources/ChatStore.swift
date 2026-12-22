@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import ImageIO
 
 struct WatchPendingImage: Identifiable, Equatable {
     let id = UUID()
@@ -315,30 +316,30 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    func addPendingImage(_ image: UIImage, name: String? = nil) {
+    func addPendingImageData(_ data: Data, name: String? = nil) {
         guard pendingImages.count < 3 else {
             alertMessage = "最多添加 3 张图片"
             return
         }
-        let maximum: CGFloat = 1024
-        let largest = max(image.size.width, image.size.height)
-        let scale = largest > maximum ? maximum / largest : 1
-        let targetSize = CGSize(width: max(1, image.size.width * scale), height: max(1, image.size.height * scale))
-        let renderer = UIGraphicsImageRenderer(size: targetSize)
-        let resized = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: targetSize)) }
-        guard let data = resized.jpegData(compressionQuality: 0.72) else {
-            alertMessage = "图片处理失败"
-            return
-        }
-        pendingImages.append(WatchPendingImage(data: data, mediaType: "image/jpeg", name: name))
-    }
-
-    func addPendingImageData(_ data: Data, name: String? = nil) {
-        guard let image = UIImage(data: data) else {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
             alertMessage = "无法读取图片"
             return
         }
-        addPendingImage(image, name: name)
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1024
+        ]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            alertMessage = "图片处理失败"
+            return
+        }
+        let image = UIImage(cgImage: thumbnail)
+        guard let jpeg = image.jpegData(compressionQuality: 0.72) else {
+            alertMessage = "图片处理失败"
+            return
+        }
+        pendingImages.append(WatchPendingImage(data: jpeg, mediaType: "image/jpeg", name: name))
     }
 
     func removePendingImage(_ id: UUID) {

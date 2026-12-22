@@ -6,6 +6,7 @@ struct WatchChatView: View {
     @StateObject private var store: ChatStore
     @EnvironmentObject private var app: WatchAppModel
     @Environment(\.dismiss) private var dismiss
+    @State private var showActions = false
     @State private var showRename = false
     @State private var showArchiveConfirm = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -24,26 +25,18 @@ struct WatchChatView: View {
         .navigationTitle(store.title)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        showRename = true
-                    } label: {
-                        Label("重命名", systemImage: "pencil")
-                    }
-                    Button {
-                        store.showModelPicker = true
-                    } label: {
-                        Label("切换模型", systemImage: "cpu")
-                    }
-                    Button(role: .destructive) {
-                        showArchiveConfirm = true
-                    } label: {
-                        Label("归档会话", systemImage: "archivebox")
-                    }
+                Button {
+                    showActions = true
                 } label: {
                     Image(systemName: "ellipsis")
                 }
             }
+        }
+        .confirmationDialog("会话操作", isPresented: $showActions, titleVisibility: .hidden) {
+            Button("重命名") { showRename = true }
+            Button("切换模型") { store.showModelPicker = true }
+            Button("归档会话", role: .destructive) { showArchiveConfirm = true }
+            Button("取消", role: .cancel) { }
         }
         .task { store.start() }
         .onDisappear { store.stopPolling() }

@@ -134,7 +134,6 @@ struct WatchMarkdownText: View {
     var body: some View {
         if let attributed = try? AttributedString(markdown: text, options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
             Text(attributed)
-                .textSelection(.disabled)
         } else {
             Text(text)
         }

@@ -125,10 +125,12 @@ final class DSHWatchSyncSession: NSObject, WCSessionDelegate {
     }
     #endif
 
+    #if os(iOS)
     func sessionWatchStateDidChange(_ session: WCSession) {
         publish("手表状态已更新")
         attemptSend()
     }
+    #endif
 
     func sessionReachabilityDidChange(_ session: WCSession) {
         publish(session.isReachable ? "Apple Watch 可达" : "Apple Watch 暂不可达")

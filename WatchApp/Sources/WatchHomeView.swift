@@ -34,7 +34,7 @@ struct WatchHomeView: View {
                         .foregroundStyle(.orange)
                 }
             }
-            if let home = app.home, filteredSections.isEmpty {
+            if app.home != nil, filteredSections.isEmpty {
                 Section {
                     VStack(spacing: 8) {
                         Image(systemName: searchText.isEmpty ? "bubble.left.and.bubble.right" : "magnifyingglass")
@@ -66,27 +66,21 @@ struct WatchHomeView: View {
         .searchable(text: $searchText, prompt: "搜索会话")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                HStack(spacing: 8) {
                     Button {
                         app.showNewSession = true
                     } label: {
-                        Label("新建会话", systemImage: "plus")
-                    }
-                    Button {
-                        Task { await app.loadHome() }
-                    } label: {
-                        Label("刷新", systemImage: "arrow.clockwise")
+                        Image(systemName: "plus")
                     }
                     Button {
                         app.showSettings = true
                     } label: {
-                        Label("设置", systemImage: "gearshape")
+                        Image(systemName: "gearshape")
                     }
-                } label: {
-                    Image(systemName: "ellipsis")
                 }
             }
         }
+        .refreshable { await app.loadHome() }
         .overlay {
             if app.home == nil && app.isLoadingHome {
                 ProgressView()
