@@ -31,7 +31,7 @@ project.yml        XcodeGen 工程描述
 工程不提交 `.xcodeproj`，由 GitHub Actions 生成：
 
 - `.github/workflows/ios.yml`：在 macOS runner 上生成工程，分别编译 iOS 与 watchOS target，打包未签名 `DSHWatch.ipa` 并上传 artifact。IPA 结构为 `Payload/DSHWatch.app` 与 `Payload/DSHWatch.app/Watch/DSHWatchWatch.app`。
-- `.github/workflows/simulator.yml`：手动触发的 iPhone / Apple Watch 模拟器启动与截图测试。
+- `.github/workflows/simulator.yml`：手动触发的模拟器编译（iOS 与 watchOS）及 iPhone 登录界面启动截图测试。watchOS 模拟器版本会编译但不在 CI 中安装运行（`simctl install` 安装伴生 Watch App 在 runner 上挂起），手表端在真机验证。
 
 本地需要 macOS + Xcode 16.4（或更新）+ XcodeGen：
 
