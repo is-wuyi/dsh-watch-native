@@ -199,6 +199,26 @@ final class DSHClient {
         try await send("POST", "/api/search", body: ["query": query])
     }
 
+    func cotState() async throws -> DSHCOTStateResponse {
+        try await send("GET", "/api/plugins/cot/state", timeout: 30)
+    }
+
+    func cotTranslate(text: String, targetLanguage: String? = nil) async throws -> DSHCOTTranslationResponse {
+        var body: [String: Any] = ["text": text]
+        if let targetLanguage, !targetLanguage.isEmpty { body["targetLanguage"] = targetLanguage }
+        return try await send("POST", "/api/plugins/cot/translate", body: body, timeout: 90)
+    }
+
+    func agentTeamsWatch(sessionId: String? = nil) async throws -> DSHAgentTeamsResponse {
+        var query: [URLQueryItem] = []
+        if let sessionId, !sessionId.isEmpty { query.append(URLQueryItem(name: "session", value: sessionId)) }
+        return try await send("GET", "/api/plugins/agent-teams/watch", query: query, timeout: 35)
+    }
+
+    func agentTeamsAction(_ action: String, body: [String: Any]) async throws -> DSHOKResponse {
+        try await send("POST", "/api/plugins/agent-teams/\(action)", body: body, timeout: 35)
+    }
+
     private func attachmentPayload(_ attachment: DSHAttachment) -> [String: Any] {
         var payload: [String: Any] = ["attachmentId": attachment.attachmentId]
         if let mediaType = attachment.mediaType { payload["mediaType"] = mediaType }

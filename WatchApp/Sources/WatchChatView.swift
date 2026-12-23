@@ -10,6 +10,8 @@ struct WatchChatView: View {
     @State private var showRename = false
     @State private var showArchiveConfirm = false
     @State private var showPhotoPicker = false
+    @State private var showTeams = false
+    @StateObject private var voice = VoiceInputController()
     @State private var photoItems: [PhotosPickerItem] = []
 
     init(route: WatchRoute, client: DSHClient) {
@@ -34,15 +36,25 @@ struct WatchChatView: View {
             }
         }
         .confirmationDialog("会话操作", isPresented: $showActions, titleVisibility: .hidden) {
+            Button("智能体团队") { showTeams = true }
             Button("重命名") { showRename = true }
             Button("切换模型") { store.showModelPicker = true }
             Button("归档会话", role: .destructive) { showArchiveConfirm = true }
             Button("取消", role: .cancel) { }
         }
         .task { store.start() }
-        .onDisappear { store.stopPolling() }
+        .onDisappear {
+            voice.stop()
+            store.stopPolling()
+        }
         .onChange(of: photoItems) { _, items in
             Task { await loadPhotos(items) }
+        }
+        .onChange(of: voice.errorMessage) { _, message in
+            if let message {
+                store.alertMessage = message
+                voice.errorMessage = nil
+            }
         }
         .sheet(item: $store.presentedInteraction) { interaction in
             InteractionSheet(interaction: interaction)
@@ -55,6 +67,9 @@ struct WatchChatView: View {
             WatchRenameView(initialTitle: store.title) { newTitle in
                 await store.rename(to: newTitle)
             }
+        }
+        .sheet(isPresented: $showTeams) {
+            AgentTeamsView(client: store.client)
         }
         .confirmationDialog("归档这个会话？", isPresented: $showArchiveConfirm, titleVisibility: .visible) {
             Button("归档", role: .destructive) {
@@ -213,27 +228,53 @@ struct WatchChatView: View {
                     .padding(.horizontal, 4)
                 }
             }
-            HStack(alignment: .center, spacing: 5) {
+            HStack(alignment: .center, spacing: 4) {
                 Button {
                     showPhotoPicker = true
                 } label: {
                     Image(systemName: "photo")
-                        .font(.system(size: 15, weight: .medium))
-                        .frame(width: 32, height: 32)
+                        .font(.system(size: 14, weight: .medium))
+                        .frame(width: 28, height: 28)
                         .background(Color.white.opacity(0.09), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("添加图片")
 
-                TextField("输入消息…", text: $store.draft)
-                    .font(.footnote)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(.horizontal, 10)
-                    .frame(height: 32)
-                    .background(Color.white.opacity(0.09), in: Capsule())
-                    .layoutPriority(1)
+                ZStack(alignment: .trailing) {
+                    TextField("输入消息…", text: $store.draft)
+                        .font(.footnote)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(.leading, 10)
+                        .padding(.trailing, 32)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 32)
+                        .background(Color.white.opacity(0.09), in: Capsule())
+
+                    Button {
+                        if voice.isListening {
+                            voice.stop()
+                        } else {
+                            voice.start(baseText: store.draft) { text in
+                                store.draft = text
+                            }
+                        }
+                    } label: {
+                        Image(systemName: voice.isListening ? "stop.fill" : "mic.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(width: 26, height: 26)
+                            .background(
+                                Circle().fill(voice.isListening ? Color.red.opacity(0.85) : Color.white.opacity(0.12))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(voice.isListening ? Color.white : Color.secondary)
+                    .padding(.trailing, 3)
+                    .accessibilityLabel(voice.isListening ? "停止语音输入" : "语音输入")
+                }
+                .frame(maxWidth: .infinity)
+                .layoutPriority(1)
 
                 Button {
                     Task { await store.send() }

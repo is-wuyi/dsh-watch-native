@@ -121,12 +121,27 @@ struct WatchMessageCard: View {
 
 struct WatchReasoningView: View {
     let blocks: [String]
+    let allowsTranslation: Bool
+    @EnvironmentObject private var store: ChatStore
     @State private var expanded = false
+    @State private var translated: String?
+    @State private var isTranslating = false
+    @State private var showOriginal = false
+    @State private var translationFailed = false
+    @State private var translationDisabled = false
+
+    init(blocks: [String], allowsTranslation: Bool = true) {
+        self.blocks = blocks
+        self.allowsTranslation = allowsTranslation
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button {
                 withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
+                if expanded && allowsTranslation {
+                    Task { await translateIfNeeded() }
+                }
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
@@ -139,11 +154,48 @@ struct WatchReasoningView: View {
             }
             .buttonStyle(.plain)
             if expanded {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(blocks.enumerated()), id: \.offset) { _, text in
-                        WatchMarkdownText(text: text)
+                VStack(alignment: .leading, spacing: 5) {
+                    if allowsTranslation, let translated, !showOriginal {
+                        WatchMarkdownText(text: translated)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(Array(blocks.enumerated()), id: \.offset) { _, text in
+                            WatchMarkdownText(text: text)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if allowsTranslation {
+                        HStack(spacing: 6) {
+                            if isTranslating {
+                                ProgressView().controlSize(.mini)
+                                Text("正在翻译…")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            } else if translated != nil {
+                                Button(showOriginal ? "查看译文" : "查看原文") {
+                                    showOriginal.toggle()
+                                }
+                                .font(.caption2)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Color.accentColor)
+                            } else if translationDisabled {
+                                Text("思考过程翻译未启用")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            } else if translationFailed {
+                                Button {
+                                    Task { await translateIfNeeded(force: true) }
+                                } label: {
+                                    Label("翻译失败，点此重试", systemImage: "arrow.clockwise")
+                                        .font(.caption2)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.orange)
+                            }
+                            Spacer(minLength: 0)
+                        }
                     }
                 }
                 .padding(.leading, 10)
@@ -151,6 +203,28 @@ struct WatchReasoningView: View {
                     Rectangle().fill(Color.secondary.opacity(0.3)).frame(width: 2)
                 }
             }
+        }
+    }
+
+    @MainActor
+    private func translateIfNeeded(force: Bool = false) async {
+        guard allowsTranslation else { return }
+        if !force, translated != nil || isTranslating { return }
+        guard !blocks.isEmpty else { return }
+        isTranslating = true
+        translationFailed = false
+        translationDisabled = false
+        let response = await store.translateReasoning(blocks.joined(separator: "\n\n"))
+        isTranslating = false
+        if let response, response.disabled == true {
+            translationDisabled = true
+            return
+        }
+        if let response, let text = response.text, !text.isEmpty {
+            translated = text
+            showOriginal = false
+        } else {
+            translationFailed = true
         }
     }
 }
@@ -316,7 +390,7 @@ struct WatchLiveMessageView: View {
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 if !store.liveReasoning.isEmpty {
-                    WatchReasoningView(blocks: [store.liveReasoning])
+                    WatchReasoningView(blocks: [store.liveReasoning], allowsTranslation: false)
                 }
                 if !store.liveText.isEmpty {
                     WatchMarkdownText(text: store.liveText)

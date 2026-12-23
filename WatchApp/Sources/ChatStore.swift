@@ -368,4 +368,18 @@ final class ChatStore: ObservableObject {
     func removePendingImage(_ id: UUID) {
         pendingImages.removeAll { $0.id == id }
     }
+
+    func translateReasoning(_ text: String) async -> DSHCOTTranslationResponse? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        do {
+            let response = try await client.cotTranslate(text: trimmed)
+            guard response.ok != false, let translated = response.text, !translated.isEmpty else {
+                return nil
+            }
+            return response
+        } catch {
+            return nil
+        }
+    }
 }

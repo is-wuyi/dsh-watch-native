@@ -319,3 +319,111 @@ struct DSHPageWindow {
     static let maxMessages = 12
     static let turnWindow = 3
 }
+
+// MARK: - Plugin bridge (Agent Teams / CoT translation)
+
+struct DSHAgentTeamsResponse: Decodable {
+    let ok: Bool?
+    let teams: [DSHTeam]
+}
+
+struct DSHTeam: Decodable, Identifiable {
+    let teamId: String
+    let name: String?
+    let workspace: String?
+    let description: String?
+    let phase: String?
+    let captainSessionId: String?
+    let runtimeControl: DSHTeamRuntimeControl?
+    let messageCount: Int?
+    let members: [DSHTeamMember]?
+    let tasks: [DSHTeamTask]?
+    let captainInbox: [DSHTeamInboxMessage]?
+    let messages: [DSHTeamMessage]?
+
+    var id: String { teamId + ":" + (captainSessionId ?? "") }
+    var displayName: String {
+        if let name, !name.isEmpty { return name }
+        return teamId
+    }
+    var memberList: [DSHTeamMember] { members ?? [] }
+    var taskList: [DSHTeamTask] { tasks ?? [] }
+    var messageList: [DSHTeamMessage] { messages ?? [] }
+}
+
+struct DSHTeamRuntimeControl: Decodable {
+    let status: String?
+    let revision: Int?
+    let resumeEligibleCount: Int?
+}
+
+struct DSHTeamMember: Decodable {
+    let id: String?
+    let name: String
+    let role: String?
+    let status: String?
+    let activity: String?
+    let progress: Int?
+    let done: Int?
+    let total: Int?
+    let currentTask: String?
+    let model: String?
+    let provider: String?
+    let reasoningEffort: String?
+    let unread: Int?
+    let lastError: String?
+    let spawnError: String?
+
+    var stableID: String { id ?? name }
+}
+
+struct DSHTeamTask: Decodable, Identifiable {
+    let id: String
+    let subject: String?
+    let status: String?
+    let state: String?
+    let assignee: String?
+    let dependencies: [String]?
+    let depth: Int?
+    let kind: String?
+    let round: Int?
+    let verdict: String?
+    let updatedAt: Double?
+}
+
+struct DSHTeamInboxMessage: Decodable {
+    let from: String?
+    let content: String?
+}
+
+struct DSHTeamMessage: Decodable {
+    let id: String?
+    let from: String?
+    let to: String?
+    let content: String?
+    let ts: Double?
+    let read: Bool?
+    let taskId: String?
+}
+
+struct DSHCOTConfig: Decodable {
+    let enabled: Bool?
+    let provider: String?
+    let llmProvider: String?
+    let llmModel: String?
+    let targetLanguage: String?
+    let customPrompt: String?
+}
+
+struct DSHCOTStateResponse: Decodable {
+    let ok: Bool?
+    let config: DSHCOTConfig?
+    let maxTextChars: Int?
+}
+
+struct DSHCOTTranslationResponse: Decodable {
+    let ok: Bool?
+    let text: String?
+    let cached: Bool?
+    let disabled: Bool?
+}
