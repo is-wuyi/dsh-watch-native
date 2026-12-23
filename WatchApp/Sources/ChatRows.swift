@@ -49,15 +49,27 @@ struct WatchMessageCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 4) {
-                Text(role)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(isUser ? Color.accentColor : Color.secondary)
-                if event.interrupted == true {
-                    Text("已中断")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
+                if isUser {
+                    Spacer(minLength: 0)
+                    if event.interrupted == true {
+                        Text("已中断")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
+                    Text(role)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                } else {
+                    Text(role)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.secondary)
+                    if event.interrupted == true {
+                        Text("已中断")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
             }
             if !reasoningBlocks.isEmpty {
                 WatchReasoningView(blocks: reasoningBlocks)
