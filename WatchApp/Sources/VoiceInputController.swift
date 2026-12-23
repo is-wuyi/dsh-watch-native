@@ -1,6 +1,5 @@
 import Foundation
 import AVFoundation
-import AudioToolbox
 
 /// Records a 16 kHz mono PCM16 WAV on the watch. Transcription itself is done
 /// by the DSH Host speech service (via our bridge); watchOS has no Speech framework.
@@ -38,7 +37,7 @@ final class VoiceInputController: ObservableObject {
 
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("dsh-voice-\(UUID().uuidString).wav")
             let settings: [String: Any] = [
-                AVFormatIDKey: Int(kAudioFormatLinearPCM),
+                AVFormatIDKey: 1819304813, // kAudioFormatLinearPCM ('lpcm'); AudioToolbox module is unavailable on watchOS
                 AVSampleRateKey: 16000.0,
                 AVNumberOfChannelsKey: 1,
                 AVLinearPCMBitDepthKey: 16,
