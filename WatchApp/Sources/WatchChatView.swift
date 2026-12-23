@@ -95,18 +95,30 @@ struct WatchChatView: View {
                 }
                 if store.running {
                     HStack(spacing: 6) {
-                        ProgressView().controlSize(.mini)
-                        Text(store.queueCount > 0 ? "回复中 · 队列 \(store.queueCount)" : "正在回复…")
-                            .font(.caption2)
+                        ProgressView()
+                            .controlSize(.mini)
+                            .scaleEffect(0.7)
+                        Text(store.queueCount > 0 ? "回复中 · 队列 \(store.queueCount)" : "回复中")
+                            .font(.caption2.weight(.medium))
                             .foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                        Button("停止") {
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Spacer(minLength: 4)
+                        Button {
                             Task { await store.cancelResponse() }
+                        } label: {
+                            Text(store.stopping ? "停止中" : "停止")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 9)
+                                .frame(height: 26)
+                                .background(Color.white.opacity(0.16), in: Capsule())
                         }
-                        .font(.caption2)
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.plain)
                         .disabled(store.stopping)
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.white.opacity(0.06), in: Capsule())
                 }
                 if !store.interactions.isEmpty {
                     Button {
@@ -159,6 +171,7 @@ struct WatchChatView: View {
                 .padding(.horizontal, 4)
                 .padding(.vertical, 4)
             }
+            .scrollIndicators(.hidden)
             .onChange(of: store.scrollTick) { _, _ in
                 withAnimation(.easeOut(duration: 0.12)) {
                     proxy.scrollTo("bottom", anchor: .bottom)
