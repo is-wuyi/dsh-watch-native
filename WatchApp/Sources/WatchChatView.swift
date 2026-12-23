@@ -88,6 +88,11 @@ struct WatchChatView: View {
         }
     }
 
+    private var runningStatusText: String {
+        let base = (store.liveText.isEmpty && store.liveReasoning.isEmpty) ? "思考中" : "回复中"
+        return store.queueCount > 0 ? "\(base) · 队列 \(store.queueCount)" : base
+    }
+
     @ViewBuilder
     private var statusArea: some View {
         if store.isConnecting && store.events.isEmpty {
@@ -109,31 +114,30 @@ struct WatchChatView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if store.running {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         ProgressView()
                             .controlSize(.mini)
-                            .scaleEffect(0.7)
-                        Text(store.queueCount > 0 ? "回复中 · 队列 \(store.queueCount)" : "回复中")
-                            .font(.caption2.weight(.medium))
+                            .scaleEffect(0.55)
+                        Text(runningStatusText)
+                            .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                        Spacer(minLength: 4)
+                        Spacer(minLength: 2)
                         Button {
                             Task { await store.cancelResponse() }
                         } label: {
-                            Text(store.stopping ? "停止中" : "停止")
-                                .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 9)
-                                .frame(height: 26)
-                                .background(Color.white.opacity(0.16), in: Capsule())
+                            Image(systemName: store.stopping ? "hourglass" : "stop.fill")
+                                .font(.system(size: 9, weight: .bold))
+                                .frame(width: 22, height: 22)
+                                .background(Circle().fill(Color.white.opacity(0.14)))
                         }
                         .buttonStyle(.plain)
+                        .foregroundStyle(Color.white)
                         .disabled(store.stopping)
+                        .accessibilityLabel("停止生成")
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.white.opacity(0.06), in: Capsule())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
                 }
                 if !store.interactions.isEmpty {
                     Button {
