@@ -76,7 +76,6 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.wuyi.dshwatch
         NSPhotoLibraryUsageDescription: "选择要发送给 DSH 的图片。"
-        NSMicrophoneUsageDescription: "通过语音输入向 DSH 发送消息。"
-        NSSpeechRecognitionUsageDescription: "将语音识别为文字并填入输入框。"
+        NSMicrophoneUsageDescription: "录制语音并交给 DSH 语音识别填入输入框。"
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

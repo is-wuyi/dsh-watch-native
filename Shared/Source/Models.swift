@@ -427,3 +427,8 @@ struct DSHCOTTranslationResponse: Decodable {
     let cached: Bool?
     let disabled: Bool?
 }
+
+struct DSHSpeechTranscriptionResponse: Decodable {
+    let ok: Bool?
+    let text: String?
+}

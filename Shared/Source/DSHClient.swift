@@ -199,6 +199,12 @@ final class DSHClient {
         try await send("POST", "/api/search", body: ["query": query])
     }
 
+    func speechTranscribe(audioBase64: String, language: String? = nil) async throws -> DSHSpeechTranscriptionResponse {
+        var body: [String: Any] = ["audioBase64": audioBase64]
+        if let language, !language.isEmpty { body["language"] = language }
+        return try await send("POST", "/api/speech/transcribe", body: body, timeout: 150)
+    }
+
     func cotState() async throws -> DSHCOTStateResponse {
         try await send("GET", "/api/plugins/cot/state", timeout: 30)
     }

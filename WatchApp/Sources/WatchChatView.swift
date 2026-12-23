@@ -11,6 +11,7 @@ struct WatchChatView: View {
     @State private var showArchiveConfirm = false
     @State private var showPhotoPicker = false
     @State private var showTeams = false
+    @State private var showVoiceRecorder = false
     @State private var photoItems: [PhotosPickerItem] = []
 
     init(route: WatchRoute, client: DSHClient) {
@@ -60,6 +61,15 @@ struct WatchChatView: View {
         }
         .sheet(isPresented: $showTeams) {
             AgentTeamsView(client: store.client)
+        }
+        .sheet(isPresented: $showVoiceRecorder) {
+            VoiceRecordSheet(client: store.client) { text in
+                if store.draft.isEmpty {
+                    store.draft = text
+                } else {
+                    store.draft += text
+                }
+            }
         }
         .confirmationDialog("归档这个会话？", isPresented: $showArchiveConfirm, titleVisibility: .visible) {
             Button("归档", role: .destructive) {
@@ -231,14 +241,32 @@ struct WatchChatView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("添加图片")
 
-                TextField("输入消息…", text: $store.draft)
-                    .font(.footnote)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(.horizontal, 10)
-                    .frame(height: 32)
-                    .background(Color.white.opacity(0.09), in: Capsule())
-                    .layoutPriority(1)
+                ZStack(alignment: .trailing) {
+                    TextField("输入消息…", text: $store.draft)
+                        .font(.footnote)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(.leading, 10)
+                        .padding(.trailing, 32)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 32)
+                        .background(Color.white.opacity(0.09), in: Capsule())
+
+                    Button {
+                        showVoiceRecorder = true
+                    } label: {
+                        Image(systemName: "mic.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(width: 26, height: 26)
+                            .background(Color.white.opacity(0.12), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, 3)
+                    .accessibilityLabel("语音输入")
+                }
+                .frame(maxWidth: .infinity)
+                .layoutPriority(1)
 
                 Button {
                     Task { await store.send() }
