@@ -46,6 +46,11 @@ struct WatchMessageCard: View {
         (event.content ?? []).compactMap { $0.type == "file" ? $0.attachment : nil }
     }
 
+    private var timeText: String? {
+        guard let time = event.time, time > 0 else { return nil }
+        return WatchDateFormat.messageClock(time)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 4) {
@@ -55,6 +60,11 @@ struct WatchMessageCard: View {
                         Text("已中断")
                             .font(.caption2)
                             .foregroundStyle(.orange)
+                    }
+                    if let timeText {
+                        Text(timeText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                     Text(role)
                         .font(.caption2.weight(.semibold))
@@ -67,6 +77,11 @@ struct WatchMessageCard: View {
                         Text("已中断")
                             .font(.caption2)
                             .foregroundStyle(.orange)
+                    }
+                    if let timeText {
+                        Text(timeText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
                 }

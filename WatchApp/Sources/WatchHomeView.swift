@@ -217,7 +217,21 @@ enum WatchDateFormat {
     static func clock(_ timestampMs: Double) -> String {
         guard timestampMs > 0 else { return "" }
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "HH:mm"
         return formatter.string(from: Date(timeIntervalSince1970: timestampMs / 1000))
+    }
+
+    static func messageClock(_ timestampMs: Double) -> String {
+        guard timestampMs > 0 else { return "" }
+        let date = Date(timeIntervalSince1970: timestampMs / 1000)
+        let time = clock(timestampMs)
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return time }
+        if calendar.isDateInYesterday(date) { return "昨天 \(time)" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M/d"
+        return "\(formatter.string(from: date)) \(time)"
     }
 }
