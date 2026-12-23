@@ -200,13 +200,14 @@ final class ChatStore: ObservableObject {
         let images = pendingImages.map { image in
             DSHOutgoingImage(name: image.name, mediaType: image.mediaType, data: image.data.base64EncodedString())
         }
+        let wasRunning = running
         sending = true
         defer { sending = false }
         do {
             try await client.prompt(sessionId: sessionId, text: text, images: images, mode: "queue", timeZone: TimeZone.current.identifier)
             draft = ""
             pendingImages = []
-            if running {
+            if wasRunning {
                 queueCount += 1
             } else {
                 queueCount = 0
