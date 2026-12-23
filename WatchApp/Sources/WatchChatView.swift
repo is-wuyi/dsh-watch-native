@@ -11,7 +11,6 @@ struct WatchChatView: View {
     @State private var showArchiveConfirm = false
     @State private var showPhotoPicker = false
     @State private var showTeams = false
-    @StateObject private var voice = VoiceInputController()
     @State private var photoItems: [PhotosPickerItem] = []
 
     init(route: WatchRoute, client: DSHClient) {
@@ -43,18 +42,9 @@ struct WatchChatView: View {
             Button("取消", role: .cancel) { }
         }
         .task { store.start() }
-        .onDisappear {
-            voice.stop()
-            store.stopPolling()
-        }
+        .onDisappear { store.stopPolling() }
         .onChange(of: photoItems) { _, items in
             Task { await loadPhotos(items) }
-        }
-        .onChange(of: voice.errorMessage) { _, message in
-            if let message {
-                store.alertMessage = message
-                voice.errorMessage = nil
-            }
         }
         .sheet(item: $store.presentedInteraction) { interaction in
             InteractionSheet(interaction: interaction)
@@ -241,40 +231,14 @@ struct WatchChatView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("添加图片")
 
-                ZStack(alignment: .trailing) {
-                    TextField("输入消息…", text: $store.draft)
-                        .font(.footnote)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .padding(.leading, 10)
-                        .padding(.trailing, 32)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 32)
-                        .background(Color.white.opacity(0.09), in: Capsule())
-
-                    Button {
-                        if voice.isListening {
-                            voice.stop()
-                        } else {
-                            voice.start(baseText: store.draft) { text in
-                                store.draft = text
-                            }
-                        }
-                    } label: {
-                        Image(systemName: voice.isListening ? "stop.fill" : "mic.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .frame(width: 26, height: 26)
-                            .background(
-                                Circle().fill(voice.isListening ? Color.red.opacity(0.85) : Color.white.opacity(0.12))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(voice.isListening ? Color.white : Color.secondary)
-                    .padding(.trailing, 3)
-                    .accessibilityLabel(voice.isListening ? "停止语音输入" : "语音输入")
-                }
-                .frame(maxWidth: .infinity)
-                .layoutPriority(1)
+                TextField("输入消息…", text: $store.draft)
+                    .font(.footnote)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .background(Color.white.opacity(0.09), in: Capsule())
+                    .layoutPriority(1)
 
                 Button {
                     Task { await store.send() }
