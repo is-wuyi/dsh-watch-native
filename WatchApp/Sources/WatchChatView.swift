@@ -247,6 +247,7 @@ struct WatchChatView: View {
 
                 ZStack(alignment: .trailing) {
                     TextField("输入消息…", text: $store.draft)
+                        .textFieldStyle(.plain)
                         .font(.footnote)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
