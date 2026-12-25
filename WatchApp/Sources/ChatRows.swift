@@ -233,11 +233,7 @@ struct WatchMarkdownText: View {
     let text: String
 
     var body: some View {
-        if let attributed = try? AttributedString(markdown: text, options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
-            Text(attributed)
-        } else {
-            Text(text)
-        }
+        WatchMarkdownBlocksView(text: text)
     }
 }
 
