@@ -64,7 +64,7 @@ struct RenderPreview {
             Text(title)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-            WatchMarkdownText(text: text)
+            WatchMarkdownBlocksView(text: text)
                 .font(font)
                 .foregroundStyle(foreground)
         }
@@ -82,7 +82,7 @@ struct RenderPreview {
         }
         if !saved, let cgImage = renderer.cgImage {
             let rep = NSBitmapImageRep(cgImage: cgImage)
-            if let data = rep.representation(using: .png, properties: [:]) {
+            if let data = rep.representation(using: NSBitmapImageRep.FileType.png, properties: [:]) {
                 try? data.write(to: directory.appendingPathComponent(name + ".png"))
                 saved = true
             }
