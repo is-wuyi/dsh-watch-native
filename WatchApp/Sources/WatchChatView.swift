@@ -11,7 +11,7 @@ struct WatchChatView: View {
     @State private var showArchiveConfirm = false
     @State private var showPhotoPicker = false
     @State private var showTeams = false
-    @State private var showVoiceRecorder = false
+    @State private var showVoiceInput = false
     @State private var isFollowingMessages = true
     @State private var photoItems: [PhotosPickerItem] = []
 
@@ -62,15 +62,6 @@ struct WatchChatView: View {
         }
         .sheet(isPresented: $showTeams) {
             AgentTeamsView(client: store.client)
-        }
-        .sheet(isPresented: $showVoiceRecorder) {
-            VoiceRecordSheet(client: store.client) { text in
-                if store.draft.isEmpty {
-                    store.draft = text
-                } else {
-                    store.draft += text
-                }
-            }
         }
         .confirmationDialog("归档这个会话？", isPresented: $showArchiveConfirm, titleVisibility: .visible) {
             Button("归档", role: .destructive) {
@@ -229,102 +220,124 @@ struct WatchChatView: View {
 
     private var composer: some View {
         VStack(spacing: 5) {
-            if !store.pendingImages.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(store.pendingImages) { pending in
-                            ZStack(alignment: .topTrailing) {
-                                if let image = UIImage(data: pending.data) {
-                                    Image(uiImage: image)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: 42, height: 42)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                }
-                                Button {
-                                    store.removePendingImage(pending.id)
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.caption)
-                                        .symbolRenderingMode(.palette)
-                                        .foregroundStyle(.white, .black)
-                                }
-                                .buttonStyle(.plain)
-                                .offset(x: 4, y: -4)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 4)
-                }
-            }
-            HStack(alignment: .center, spacing: 4) {
-                Button {
-                    showPhotoPicker = true
-                } label: {
-                    Image(systemName: "photo")
-                        .font(.system(size: 14, weight: .medium))
-                        .frame(width: 28, height: 28)
-                        .background(Color.white.opacity(0.09), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("添加图片")
-
-                ZStack(alignment: .trailing) {
-                    TextField("输入消息…", text: $store.draft)
-                        .textFieldStyle(.plain)
-                        .font(.footnote)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .padding(.leading, 10)
-                        .padding(.trailing, 32)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 32)
-                        .background(Color.white.opacity(0.09), in: Capsule())
-
-                    Button {
-                        showVoiceRecorder = true
-                    } label: {
-                        Image(systemName: "mic.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .frame(width: 26, height: 26)
-                            .background(Color.white.opacity(0.12), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .padding(.trailing, 3)
-                    .accessibilityLabel("语音输入")
-                }
-                .frame(maxWidth: .infinity)
-                .layoutPriority(1)
-
-                Button {
-                    isFollowingMessages = true
-                    Task { await store.send() }
-                } label: {
-                    Group {
-                        if store.sending {
-                            ProgressView().controlSize(.mini)
+            if showVoiceInput {
+                VoiceInputBar(
+                    client: store.client,
+                    onText: { text in
+                        if store.draft.isEmpty {
+                            store.draft = text
                         } else {
-                            Image(systemName: "arrow.up")
-                                .font(.footnote.weight(.bold))
+                            store.draft += text
                         }
+                        showVoiceInput = false
+                    },
+                    onClose: {
+                        showVoiceInput = false
                     }
-                    .frame(width: 32, height: 32)
-                    .foregroundStyle(store.canSend && !store.sending ? Color.white : Color.secondary)
-                    .background(
-                        Circle().fill(store.canSend && !store.sending ? Color.accentColor : Color.white.opacity(0.12))
-                    )
-                    .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!store.canSend || store.sending)
+                )
+            } else {
+                standardComposerBody
             }
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 4)
         .background(.ultraThinMaterial)
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems, maxSelectionCount: 3, matching: .images)
+    }
+
+    @ViewBuilder
+    private var standardComposerBody: some View {
+        if !store.pendingImages.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(store.pendingImages) { pending in
+                        ZStack(alignment: .topTrailing) {
+                            if let image = UIImage(data: pending.data) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 42, height: 42)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            }
+                            Button {
+                                store.removePendingImage(pending.id)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.caption)
+                                    .symbolRenderingMode(.palette)
+                                    .foregroundStyle(.white, .black)
+                            }
+                            .buttonStyle(.plain)
+                            .offset(x: 4, y: -4)
+                        }
+                    }
+                }
+                .padding(.horizontal, 4)
+            }
+        }
+        HStack(alignment: .center, spacing: 4) {
+            Button {
+                showPhotoPicker = true
+            } label: {
+                Image(systemName: "photo")
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 28, height: 28)
+                    .background(Color.white.opacity(0.09), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("添加图片")
+
+            ZStack(alignment: .trailing) {
+                TextField("输入消息…", text: $store.draft)
+                    .textFieldStyle(.plain)
+                    .font(.footnote)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(.leading, 10)
+                    .padding(.trailing, 32)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 32)
+                    .background(Color.white.opacity(0.09), in: Capsule())
+
+                Button {
+                    showVoiceInput = true
+                } label: {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 26, height: 26)
+                        .background(Color.white.opacity(0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .padding(.trailing, 3)
+                .accessibilityLabel("语音输入")
+            }
+            .frame(maxWidth: .infinity)
+            .layoutPriority(1)
+
+            Button {
+                isFollowingMessages = true
+                Task { await store.send() }
+            } label: {
+                Group {
+                    if store.sending {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "arrow.up")
+                            .font(.footnote.weight(.bold))
+                    }
+                }
+                .frame(width: 32, height: 32)
+                .foregroundStyle(store.canSend && !store.sending ? Color.white : Color.secondary)
+                .background(
+                    Circle().fill(store.canSend && !store.sending ? Color.accentColor : Color.white.opacity(0.12))
+                )
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!store.canSend || store.sending)
+        }
     }
 
     @MainActor

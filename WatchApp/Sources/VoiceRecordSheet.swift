@@ -1,57 +1,75 @@
 import SwiftUI
 import Foundation
 
-struct VoiceRecordSheet: View {
+/// Compact in-composer voice bar (replaces the modal recording sheet).
+struct VoiceInputBar: View {
     let client: DSHClient
     let onText: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
+
     @StateObject private var recorder = VoiceInputController()
     @State private var phase: Phase = .starting
     @State private var recordedURL: URL?
     @State private var errorMessage: String?
+    @State private var workTask: Task<Void, Never>?
 
     private enum Phase: Equatable {
         case starting, recording, transcribing, failed
     }
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Button("取消") { cancel() }
-                    .font(.footnote)
-                Spacer()
-                Text(formattedTime)
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-            VoiceWaveformView(levels: recorder.levels)
-            Text(statusText)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .padding(.horizontal, 6)
-            Spacer(minLength: 0)
+        HStack(spacing: 5) {
+            leading
+            Spacer(minLength: 2)
             controls
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(Color.black)
+        .frame(height: 32)
+        .background(Color.white.opacity(0.08), in: Capsule())
         .task { await begin() }
+        .onChange(of: recorder.elapsed) { _, elapsed in
+            if phase == .recording, elapsed >= 60 {
+                workTask?.cancel()
+                workTask = Task { await finishRecording() }
+            }
+        }
+        .onDisappear {
+            workTask?.cancel()
+            workTask = nil
+            recorder.cancel()
+            if let recordedURL {
+                try? FileManager.default.removeItem(at: recordedURL)
+            }
+        }
     }
 
-    private var formattedTime: String {
-        let seconds = max(0, Int(recorder.elapsed.rounded(.down)))
-        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
-    }
-
-    private var statusText: String {
+    @ViewBuilder
+    private var leading: some View {
         switch phase {
-        case .starting: return "正在准备麦克风…"
-        case .recording: return "录音中，点下方按钮结束"
-        case .transcribing: return "正在识别语音…"
-        case .failed: return errorMessage ?? "语音识别失败"
+        case .starting:
+            ProgressView().controlSize(.mini).scaleEffect(0.6)
+            Text("准备…")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        case .recording:
+            CompactVoiceWaveformView(levels: recorder.levels)
+            Text(timeText)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+        case .transcribing:
+            ProgressView().controlSize(.mini).scaleEffect(0.6)
+            Text("识别中…")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        case .failed:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.caption2)
+                .foregroundStyle(.orange)
+            Text(errorMessage ?? "识别失败")
+                .font(.caption2)
+                .foregroundStyle(.orange)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
     }
 
@@ -59,55 +77,72 @@ struct VoiceRecordSheet: View {
     private var controls: some View {
         switch phase {
         case .starting:
-            ProgressView()
-                .padding(.vertical, 8)
+            iconButton("xmark", label: "取消语音输入") { close() }
         case .recording:
+            iconButton("xmark", label: "取消录音") { close() }
             Button {
-                Task { await finishRecording() }
+                workTask?.cancel()
+                workTask = Task { await finishRecording() }
             } label: {
                 ZStack {
                     Circle()
-                        .stroke(Color.white, lineWidth: 3)
-                        .frame(width: 56, height: 56)
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .stroke(Color.white.opacity(0.85), lineWidth: 1.5)
+                        .frame(width: 24, height: 24)
+                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                         .fill(Color.red)
-                        .frame(width: 22, height: 22)
+                        .frame(width: 9, height: 9)
                 }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("停止录音")
-            .padding(.vertical, 2)
         case .transcribing:
-            VStack(spacing: 5) {
-                ProgressView()
-                Text("识别中…")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 6)
+            iconButton("xmark", label: "取消识别") { close() }
         case .failed:
-            VStack(spacing: 6) {
-                if let recordedURL, FileManager.default.fileExists(atPath: recordedURL.path) {
-                    Button("重试识别") {
-                        Task { await transcribe(recordedURL) }
-                    }
-                    .buttonStyle(.bordered)
-                }
-                Button("重新录音") {
-                    Task { await restart() }
-                }
-                .buttonStyle(.bordered)
+            Button {
+                retry()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 24, height: 24)
+                    .background(Color.white.opacity(0.12), in: Circle())
             }
-            .padding(.vertical, 2)
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .accessibilityLabel("重试")
+            iconButton("xmark", label: "关闭语音输入") { close() }
         }
+    }
+
+    private func iconButton(_ systemName: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 10, weight: .semibold))
+                .frame(width: 24, height: 24)
+                .background(Color.white.opacity(0.12), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .accessibilityLabel(label)
+    }
+
+    private var timeText: String {
+        let seconds = max(0, Int(recorder.elapsed.rounded(.down)))
+        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 
     @MainActor
     private func begin() async {
         phase = .starting
         errorMessage = nil
-        recordedURL = nil
+        if let recordedURL {
+            try? FileManager.default.removeItem(at: recordedURL)
+            self.recordedURL = nil
+        }
         let started = await recorder.start()
+        if Task.isCancelled {
+            recorder.cancel()
+            return
+        }
         if started {
             phase = .recording
         } else {
@@ -118,6 +153,9 @@ struct VoiceRecordSheet: View {
 
     @MainActor
     private func finishRecording() async {
+        guard phase == .recording else { return }
+        phase = .transcribing
+        errorMessage = nil
         guard let url = recorder.stop() else {
             errorMessage = "录音失败"
             phase = .failed
@@ -135,6 +173,7 @@ struct VoiceRecordSheet: View {
         do {
             data = try Data(contentsOf: url)
         } catch {
+            if Task.isCancelled { return }
             errorMessage = "读取录音失败"
             phase = .failed
             return
@@ -146,61 +185,66 @@ struct VoiceRecordSheet: View {
         }
         do {
             let response = try await client.speechTranscribe(audioBase64: data.base64EncodedString())
+            if Task.isCancelled { return }
             let text = response.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !text.isEmpty else {
-                errorMessage = "没有识别到语音，请再试一次"
+                errorMessage = "没有识别到语音，请重试"
                 phase = .failed
                 return
             }
             try? FileManager.default.removeItem(at: url)
             onText(text)
-            dismiss()
+            onClose()
         } catch {
+            if Task.isCancelled { return }
             errorMessage = error.localizedDescription
             phase = .failed
         }
     }
 
     @MainActor
-    private func restart() async {
+    private func retry() {
+        workTask?.cancel()
+        if let recordedURL, FileManager.default.fileExists(atPath: recordedURL.path) {
+            workTask = Task { await transcribe(recordedURL) }
+        } else {
+            workTask = Task { await begin() }
+        }
+    }
+
+    @MainActor
+    private func close() {
+        workTask?.cancel()
+        workTask = nil
+        recorder.cancel()
         if let recordedURL {
             try? FileManager.default.removeItem(at: recordedURL)
             self.recordedURL = nil
         }
-        recorder.cancel()
-        await begin()
-    }
-
-    @MainActor
-    private func cancel() {
-        recorder.cancel()
-        if let recordedURL {
-            try? FileManager.default.removeItem(at: recordedURL)
-        }
-        dismiss()
+        onClose()
     }
 }
 
-struct VoiceWaveformView: View {
+struct CompactVoiceWaveformView: View {
     let levels: [Double]
 
     var body: some View {
-        HStack(alignment: .center, spacing: 2) {
+        HStack(alignment: .center, spacing: 1.5) {
             if levels.isEmpty {
-                ForEach(0..<24, id: \.self) { _ in
+                ForEach(0..<10, id: \.self) { _ in
                     Capsule()
-                        .fill(Color.white.opacity(0.18))
-                        .frame(width: 2, height: 4)
+                        .fill(Color.white.opacity(0.2))
+                        .frame(width: 2, height: 3)
                 }
             } else {
-                ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
+                ForEach(Array(levels.suffix(10).enumerated()), id: \.offset) { _, level in
                     Capsule()
                         .fill(Color.white.opacity(0.9))
-                        .frame(width: 2, height: max(4, CGFloat(level) * 44))
+                        .frame(width: 2, height: max(3, CGFloat(level) * 18))
                 }
             }
         }
-        .frame(height: 48)
+        .frame(width: 42, height: 20)
         .animation(.easeOut(duration: 0.08), value: levels.count)
     }
 }
