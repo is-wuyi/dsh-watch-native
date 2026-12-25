@@ -4,18 +4,21 @@ struct AgentTeamDetailView: View {
     let team: DSHTeam
     let client: DSHClient
     @State private var showAllTasks = false
+    @State private var liveTeam: DSHTeam?
+
+    private var currentTeam: DSHTeam { liveTeam ?? team }
 
     private var activeTasks: [DSHTeamTask] {
-        team.taskList.filter { task in
+        currentTeam.taskList.filter { task in
             let state = (task.state ?? task.status ?? "").lowercased()
             return !["completed", "cancelled", "done"].contains(state)
         }
     }
 
-    private var completedCount: Int { max(0, team.taskList.count - activeTasks.count) }
+    private var completedCount: Int { max(0, currentTeam.taskList.count - activeTasks.count) }
 
     private var visibleTasks: [DSHTeamTask] {
-        if showAllTasks { return team.taskList }
+        if showAllTasks { return currentTeam.taskList }
         return activeTasks
     }
 
@@ -23,13 +26,13 @@ struct AgentTeamDetailView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 headerCard
-                if !team.memberList.isEmpty {
+                if !currentTeam.memberList.isEmpty {
                     sectionTitle("成员")
-                    ForEach(team.memberList, id: \.stableID) { member in
+                    ForEach(currentTeam.memberList, id: \.stableID) { member in
                         AgentTeamMemberCard(member: member)
                     }
                 }
-                if !team.taskList.isEmpty {
+                if !currentTeam.taskList.isEmpty {
                     sectionTitle("任务")
                     HStack(spacing: 6) {
                         Text("未完成 \(activeTasks.count)")
@@ -52,15 +55,15 @@ struct AgentTeamDetailView: View {
                     Button {
                         showAllTasks.toggle()
                     } label: {
-                        Text(showAllTasks ? "只显示未完成任务" : "显示全部 \(team.taskList.count) 个任务")
+                        Text(showAllTasks ? "只显示未完成任务" : "显示全部 \(currentTeam.taskList.count) 个任务")
                             .font(.caption2)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
                 }
-                if !team.messageList.isEmpty {
+                if !currentTeam.messageList.isEmpty {
                     sectionTitle("最近消息")
-                    ForEach(Array(team.messageList.enumerated()), id: \.offset) { _, message in
+                    ForEach(Array(currentTeam.messageList.enumerated()), id: \.offset) { _, message in
                         AgentTeamMessageRow(message: message)
                     }
                 }
@@ -68,41 +71,42 @@ struct AgentTeamDetailView: View {
             .padding(.horizontal, 4)
             .padding(.bottom, 8)
         }
-        .navigationTitle(team.displayName)
+        .navigationTitle(currentTeam.displayName)
+        .task { await refreshLoop() }
     }
 
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
                 Circle()
-                    .fill(AgentTeamsFormat.phaseColor(team.phase))
+                    .fill(AgentTeamsFormat.phaseColor(currentTeam.phase))
                     .frame(width: 8, height: 8)
-                Text(AgentTeamsFormat.phaseText(team.phase))
+                Text(AgentTeamsFormat.phaseText(currentTeam.phase))
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(AgentTeamsFormat.phaseColor(team.phase))
+                    .foregroundStyle(AgentTeamsFormat.phaseColor(currentTeam.phase))
                 Spacer(minLength: 0)
-                if let status = team.runtimeControl?.status, !status.isEmpty {
+                if let status = currentTeam.runtimeControl?.status, !status.isEmpty {
                     Text(AgentTeamsFormat.runtimeText(status))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
-            if let workspace = team.workspace, !workspace.isEmpty {
+            if let workspace = currentTeam.workspace, !workspace.isEmpty {
                 Text(workspace)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            if let description = team.description, !description.isEmpty {
+            if let description = currentTeam.description, !description.isEmpty {
                 Text(description)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(5)
             }
             HStack(spacing: 6) {
-                Text("\(team.memberList.count) 成员")
-                Text("\(team.taskList.count) 任务")
-                Text("\(team.messageList.count) 消息")
+                Text("\(currentTeam.memberList.count) 成员")
+                Text("\(currentTeam.taskList.count) 任务")
+                Text("\(currentTeam.messageList.count) 消息")
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -110,6 +114,17 @@ struct AgentTeamDetailView: View {
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    @MainActor
+    private func refreshLoop() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            if Task.isCancelled { return }
+            guard let response = try? await client.agentTeamsWatch(),
+                  let updated = response.teams.first(where: { $0.id == team.id }) else { continue }
+            liveTeam = updated
+        }
     }
 
     private func sectionTitle(_ title: String) -> some View {

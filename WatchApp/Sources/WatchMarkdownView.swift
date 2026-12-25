@@ -3,9 +3,11 @@ import Foundation
 
 struct WatchMarkdownBlocksView: View {
     let text: String
+    private let blocks: [WatchMarkdownBlock]
 
-    private var blocks: [WatchMarkdownBlock] {
-        WatchMarkdownParser.parse(text)
+    init(text: String) {
+        self.text = text
+        self.blocks = WatchMarkdownParser.parse(text)
     }
 
     var body: some View {
@@ -77,12 +79,11 @@ struct WatchMarkdownBlockView: View {
                     .font(.system(size: 8, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(verbatim: content)
-                    .font(.system(size: 10, design: .monospaced))
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(verbatim: content)
+                .font(.system(size: 10, design: .monospaced))
+                .lineSpacing(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(6)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -90,31 +91,40 @@ struct WatchMarkdownBlockView: View {
     }
 
     private func table(header: [String], rows: [[String]]) -> some View {
-        let allRows: [[String]] = header.isEmpty ? rows : [header] + rows
-        return ScrollView(.horizontal, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(allRows.enumerated()), id: \.offset) { rowIndex, cells in
-                    HStack(alignment: .top, spacing: 8) {
-                        ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                            Text(WatchMarkdownInline.make(cell))
-                                .font(.caption2)
-                                .fontWeight(rowIndex == 0 && !header.isEmpty ? .semibold : .regular)
-                                .frame(width: 70, alignment: .leading)
-                                .fixedSize(horizontal: false, vertical: true)
+        let columnCount = max(header.count, rows.map(\.count).max() ?? 0)
+        return VStack(alignment: .leading, spacing: 4) {
+            if rows.isEmpty {
+                rowCard(header, header: [], columnCount: columnCount)
+            } else {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, cells in
+                    rowCard(cells, header: header, columnCount: columnCount)
+                }
+            }
+        }
+    }
+
+    private func rowCard(_ cells: [String], header: [String], columnCount: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(0..<columnCount, id: \.self) { index in
+                let value = index < cells.count ? cells[index] : ""
+                if !value.isEmpty {
+                    HStack(alignment: .top, spacing: 5) {
+                        if index < header.count, !header[index].isEmpty {
+                            Text(WatchMarkdownInline.make(header[index]))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
                         }
-                    }
-                    .padding(.vertical, 3)
-                    .padding(.horizontal, 6)
-                    .background(rowIndex == 0 && !header.isEmpty ? Color.white.opacity(0.08) : Color.clear)
-                    if rowIndex < allRows.count - 1 {
-                        Rectangle()
-                            .fill(Color.secondary.opacity(0.2))
-                            .frame(height: 1)
+                        Text(WatchMarkdownInline.make(value))
+                            .font(.caption2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
-            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
+        .padding(6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
