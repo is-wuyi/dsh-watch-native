@@ -13,6 +13,9 @@ struct WatchChatView: View {
     @State private var showTeams = false
     @State private var showVoiceInput = false
     @State private var isFollowingMessages = true
+    @State private var bottomAnchorY: CGFloat = .greatestFiniteMagnitude
+    @State private var scrollViewportHeight: CGFloat = 0
+    @FocusState private var composerFocused: Bool
     @State private var photoItems: [PhotosPickerItem] = []
 
     init(route: WatchRoute, client: DSHClient) {
@@ -178,13 +181,48 @@ struct WatchChatView: View {
                             WatchChatEventRow(event: event)
                         }
                         WatchLiveMessageView()
-                        Color.clear.frame(height: 1).id("bottom")
+                        Color.clear
+                            .frame(height: 1)
+                            .id("bottom")
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(
+                                        key: ChatBottomAnchorPreferenceKey.self,
+                                        value: geo.frame(in: .named("chatScroll")).maxY
+                                    )
+                                }
+                            )
                     }
                     .padding(.horizontal, 4)
                     .padding(.vertical, 4)
                 }
                 .scrollIndicators(.hidden)
+                .coordinateSpace(name: "chatScroll")
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: ChatViewportHeightPreferenceKey.self,
+                            value: geo.size.height
+                        )
+                    }
+                )
                 .chatScrollFollowTracking(isFollowing: $isFollowingMessages)
+                .onPreferenceChange(ChatBottomAnchorPreferenceKey.self) { value in
+                    bottomAnchorY = value
+                    if value < .greatestFiniteMagnitude,
+                       scrollViewportHeight > 0,
+                       value <= scrollViewportHeight + 28 {
+                        isFollowingMessages = true
+                    }
+                }
+                .onPreferenceChange(ChatViewportHeightPreferenceKey.self) { value in
+                    scrollViewportHeight = value
+                    if bottomAnchorY < .greatestFiniteMagnitude,
+                       value > 0,
+                       bottomAnchorY <= value + 28 {
+                        isFollowingMessages = true
+                    }
+                }
                 .onChange(of: store.scrollTick) { _, _ in
                     guard isFollowingMessages else { return }
                     withAnimation(.easeOut(duration: 0.12)) {
@@ -202,17 +240,17 @@ struct WatchChatView: View {
                             proxy.scrollTo("bottom", anchor: .bottom)
                         }
                     } label: {
-                        Label("回到底部", systemImage: "arrow.down")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.black.opacity(0.72), in: Capsule())
-                            .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 11, weight: .bold))
+                            .frame(width: 26, height: 26)
+                            .background(Color.black.opacity(0.68), in: Circle())
+                            .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.white)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, 3)
                     .transition(.opacity)
+                    .accessibilityLabel("回到底部")
                 }
             }
         }
@@ -289,18 +327,37 @@ struct WatchChatView: View {
             .accessibilityLabel("添加图片")
 
             ZStack(alignment: .trailing) {
-                TextField("输入消息…", text: $store.draft)
+                // watchOS 26 draws an intrinsic gray capsule behind SwiftUI TextField,
+                // and .textFieldStyle(.plain) no longer removes it. Keep the real
+                // TextField as an invisible input layer and paint our own compact capsule.
+                TextField("", text: $store.draft)
                     .textFieldStyle(.plain)
                     .font(.footnote)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .padding(.leading, 10)
-                    .padding(.trailing, 32)
+                    .focused($composerFocused)
+                    .opacity(0.001)
                     .frame(maxWidth: .infinity)
                     .frame(height: 32)
-                    .background(Color.white.opacity(0.09), in: Capsule())
+
+                HStack(spacing: 0) {
+                    Text(store.draft.isEmpty ? "输入消息…" : store.draft)
+                        .font(.footnote)
+                        .foregroundStyle(store.draft.isEmpty ? Color.secondary : Color.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, 32)
+                .frame(height: 32)
+                .frame(maxWidth: .infinity)
+                .background(Color.white.opacity(0.09), in: Capsule())
+                .contentShape(Capsule())
+                .onTapGesture { composerFocused = true }
 
                 Button {
+                    composerFocused = false
                     showVoiceInput = true
                 } label: {
                     Image(systemName: "mic.fill")
@@ -317,6 +374,7 @@ struct WatchChatView: View {
             .layoutPriority(1)
 
             Button {
+                composerFocused = false
                 isFollowingMessages = true
                 Task { await store.send() }
             } label: {
