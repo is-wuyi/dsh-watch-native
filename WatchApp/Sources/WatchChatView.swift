@@ -12,6 +12,7 @@ struct WatchChatView: View {
     @State private var showPhotoPicker = false
     @State private var showTeams = false
     @State private var showVoiceRecorder = false
+    @State private var isFollowingMessages = true
     @State private var photoItems: [PhotosPickerItem] = []
 
     init(route: WatchRoute, client: DSHClient) {
@@ -165,39 +166,63 @@ struct WatchChatView: View {
 
     private var messages: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    if store.hasOlder {
-                        Button {
-                            Task { await store.loadOlder() }
-                        } label: {
-                            HStack(spacing: 4) {
-                                if store.isLoadingOlder { ProgressView().controlSize(.mini) }
-                                Text(store.isLoadingOlder ? "加载中…" : "加载更早的消息")
+            ZStack(alignment: .bottom) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        if store.hasOlder {
+                            Button {
+                                Task { await store.loadOlder() }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    if store.isLoadingOlder { ProgressView().controlSize(.mini) }
+                                    Text(store.isLoadingOlder ? "加载中…" : "加载更早的消息")
+                                }
+                                .font(.caption2)
+                                .frame(maxWidth: .infinity)
                             }
-                            .font(.caption2)
-                            .frame(maxWidth: .infinity)
+                            .buttonStyle(.bordered)
+                            .disabled(store.isLoadingOlder)
                         }
-                        .buttonStyle(.bordered)
-                        .disabled(store.isLoadingOlder)
+                        ForEach(Array(store.events.enumerated()), id: \.offset) { _, event in
+                            WatchChatEventRow(event: event)
+                        }
+                        WatchLiveMessageView()
+                        Color.clear.frame(height: 1).id("bottom")
                     }
-                    ForEach(Array(store.events.enumerated()), id: \.offset) { _, event in
-                        WatchChatEventRow(event: event)
-                    }
-                    WatchLiveMessageView()
-                    Color.clear.frame(height: 1).id("bottom")
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 4)
                 }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 4)
-            }
-            .scrollIndicators(.hidden)
-            .onChange(of: store.scrollTick) { _, _ in
-                withAnimation(.easeOut(duration: 0.12)) {
+                .scrollIndicators(.hidden)
+                .chatScrollFollowTracking(isFollowing: $isFollowingMessages)
+                .onChange(of: store.scrollTick) { _, _ in
+                    guard isFollowingMessages else { return }
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        proxy.scrollTo("bottom", anchor: .bottom)
+                    }
+                }
+                .onAppear {
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }
-            }
-            .onAppear {
-                proxy.scrollTo("bottom", anchor: .bottom)
+
+                if !isFollowingMessages {
+                    Button {
+                        isFollowingMessages = true
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            proxy.scrollTo("bottom", anchor: .bottom)
+                        }
+                    } label: {
+                        Label("回到底部", systemImage: "arrow.down")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.black.opacity(0.72), in: Capsule())
+                            .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .padding(.bottom, 4)
+                    .transition(.opacity)
+                }
             }
         }
     }
@@ -274,6 +299,7 @@ struct WatchChatView: View {
                 .layoutPriority(1)
 
                 Button {
+                    isFollowingMessages = true
                     Task { await store.send() }
                 } label: {
                     Group {
