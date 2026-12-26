@@ -432,3 +432,12 @@ struct DSHSpeechTranscriptionResponse: Decodable {
     let ok: Bool?
     let text: String?
 }
+
+struct DSHCOTStreamDelta: Decodable {
+    let text: String?
+}
+
+struct DSHCOTStreamError: Decodable {
+    let error: String?
+    let errorCode: String?
+}

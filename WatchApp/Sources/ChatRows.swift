@@ -214,17 +214,29 @@ struct WatchReasoningView: View {
         isTranslating = true
         translationFailed = false
         translationDisabled = false
-        let response = await store.translateReasoning(blocks.joined(separator: "\n\n"))
+        if force {
+            translated = nil
+            showOriginal = false
+        }
+        let source = blocks.joined(separator: "\n\n")
+        let response = await store.translateReasoningStream(source) { accumulated in
+            guard !Task.isCancelled else { return }
+            if !accumulated.isEmpty {
+                translated = accumulated
+                showOriginal = false
+            }
+        }
         isTranslating = false
         if let response, response.disabled == true {
             translationDisabled = true
+            translated = nil
             return
         }
         if let response, let text = response.text, !text.isEmpty {
             translated = text
-            showOriginal = false
         } else {
             translationFailed = true
+            translated = nil
         }
     }
 }

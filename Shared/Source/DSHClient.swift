@@ -215,6 +215,156 @@ final class DSHClient {
         return try await send("POST", "/api/plugins/cot/translate", body: body, timeout: 90)
     }
 
+    /// Streams translation deltas from the CoT plugin SSE endpoint. The callback receives the
+    /// accumulated translation so far. The returned response carries the final text.
+    func cotTranslateStream(
+        text: String,
+        targetLanguage: String? = nil,
+        onDelta: @escaping @MainActor (String) -> Void
+    ) async throws -> DSHCOTTranslationResponse {
+        let url = try makeURL(path: "/api/plugins/cot/translate/stream", query: [])
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 120
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var body: [String: Any] = ["text": text]
+        if let targetLanguage, !targetLanguage.isEmpty { body["targetLanguage"] = targetLanguage }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [])
+
+        let bytes: URLSession.AsyncBytes
+        let response: URLResponse
+        do {
+            (bytes, response) = try await Self.sharedSession.bytes(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw DSHClientError.network(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw DSHClientError.network("无效的服务器响应")
+        }
+        let contentType = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+        let isEventStream = contentType.contains("text/event-stream")
+
+        func collectLines() async throws -> Data {
+            var data = Data()
+            do {
+                for try await rawLine in bytes.lines {
+                    let line = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : rawLine
+                    if !data.isEmpty { data.append(0x0A) }
+                    data.append(contentsOf: line.utf8)
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
+            } catch {
+                throw DSHClientError.network(error.localizedDescription)
+            }
+            return data
+        }
+
+        if !(200..<300).contains(http.statusCode) {
+            let data = try await collectLines()
+            throw serverError(status: http.statusCode, data: data)
+        }
+        if !isEventStream {
+            let data = try await collectLines()
+            do {
+                let decoded = try JSONDecoder().decode(DSHCOTTranslationResponse.self, from: data)
+                if decoded.disabled != true, let translated = decoded.text, !translated.isEmpty {
+                    await onDelta(translated)
+                }
+                return decoded
+            } catch {
+                throw DSHClientError.decoding(error.localizedDescription)
+            }
+        }
+
+        var eventName = "message"
+        var dataLines: [String] = []
+        var accumulated = ""
+        var finalResponse: DSHCOTTranslationResponse?
+
+        func dispatchFrame() async throws {
+            let currentEvent = eventName
+            let payload = dataLines.joined(separator: "\n")
+            eventName = "message"
+            dataLines.removeAll(keepingCapacity: true)
+            guard !payload.isEmpty else { return }
+            let payloadData = Data(payload.utf8)
+            switch currentEvent {
+            case "delta":
+                if let delta = try? JSONDecoder().decode(DSHCOTStreamDelta.self, from: payloadData),
+                   let chunk = delta.text, !chunk.isEmpty {
+                    accumulated += chunk
+                    await onDelta(accumulated)
+                }
+            case "done":
+                finalResponse = try? JSONDecoder().decode(DSHCOTTranslationResponse.self, from: payloadData)
+            case "error":
+                let failure = try? JSONDecoder().decode(DSHCOTStreamError.self, from: payloadData)
+                throw DSHClientError.server(status: 500, message: failure?.error ?? failure?.errorCode ?? "翻译失败")
+            default:
+                break
+            }
+        }
+
+        do {
+            for try await rawLine in bytes.lines {
+                let line = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : rawLine
+                if line.isEmpty {
+                    try await dispatchFrame()
+                    continue
+                }
+                if line.hasPrefix(":") { continue }
+                if line.hasPrefix("event:") {
+                    eventName = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
+                } else if line.hasPrefix("data:") {
+                    var value = String(line.dropFirst(5))
+                    if value.hasPrefix(" ") { value.removeFirst() }
+                    dataLines.append(value)
+                }
+            }
+            try await dispatchFrame()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as DSHClientError {
+            throw error
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw DSHClientError.network(error.localizedDescription)
+        }
+
+        if let finalResponse {
+            if let translated = finalResponse.text, !translated.isEmpty { return finalResponse }
+            if !accumulated.isEmpty {
+                return DSHCOTTranslationResponse(ok: true, text: accumulated, cached: finalResponse.cached, disabled: nil)
+            }
+            throw DSHClientError.decoding("翻译结果为空")
+        }
+        if !accumulated.isEmpty {
+            return DSHCOTTranslationResponse(ok: true, text: accumulated, cached: false, disabled: nil)
+        }
+        throw DSHClientError.network("翻译流意外结束")
+    }
+
+    private func serverError(status: Int, data: Data) -> DSHClientError {
+        if let envelope = try? JSONDecoder().decode(DSHErrorEnvelope.self, from: data),
+           let apiError = envelope.error {
+            if status == 401 { return .unauthorized }
+            return .server(status: status, message: apiError.message ?? apiError.code ?? "请求失败")
+        }
+        let text = String(data: data, encoding: .utf8) ?? ""
+        if status == 401 { return .unauthorized }
+        return .server(status: status, message: String(text.prefix(240)))
+    }
+
     func agentTeamsWatch(sessionId: String? = nil) async throws -> DSHAgentTeamsResponse {
         var query: [URLQueryItem] = []
         if let sessionId, !sessionId.isEmpty { query.append(URLQueryItem(name: "session", value: sessionId)) }

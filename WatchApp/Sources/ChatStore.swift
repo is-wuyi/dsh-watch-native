@@ -382,4 +382,18 @@ final class ChatStore: ObservableObject {
             return nil
         }
     }
+
+    func translateReasoningStream(_ text: String, onDelta: @escaping @MainActor (String) -> Void) async -> DSHCOTTranslationResponse? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        do {
+            let response = try await client.cotTranslateStream(text: trimmed, onDelta: onDelta)
+            guard response.ok != false, let translated = response.text, !translated.isEmpty else {
+                return nil
+            }
+            return response
+        } catch {
+            return nil
+        }
+    }
 }
