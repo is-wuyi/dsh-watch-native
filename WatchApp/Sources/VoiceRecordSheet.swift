@@ -61,12 +61,11 @@ struct VoiceInputBar: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         case .recording:
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 3) {
-                    CompactVoiceWaveformView(levels: recorder.levels)
-                    Text(timeText).font(.caption2.monospacedDigit()).fixedSize()
-                }
-                Text(timeText).font(.caption2.monospacedDigit()).minimumScaleFactor(0.7).lineLimit(1)
+            HStack(spacing: 3) {
+                CompactVoiceWaveformView(levels: recorder.levels)
+                Text(timeText)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
             }
         case .transcribing:
             ProgressView().controlSize(.mini).scaleEffect(0.6)
@@ -244,22 +243,20 @@ struct CompactVoiceWaveformView: View {
     let levels: [Double]
 
     var body: some View {
-        HStack(alignment: .center, spacing: 1.5) {
-            if levels.isEmpty {
-                ForEach(0..<10, id: \.self) { _ in
-                    Capsule()
-                        .fill(Color.white.opacity(0.2))
-                        .frame(width: 2, height: 3)
-                }
-            } else {
-                ForEach(Array(levels.suffix(10).enumerated()), id: \.offset) { _, level in
-                    Capsule()
-                        .fill(Color.white.opacity(0.9))
-                        .frame(width: 2, height: max(3, CGFloat(level) * 18))
-                }
+        // Shrink the bars, never drop the waveform to make room for the timer.
+        let samples = Array(levels.suffix(8))
+        HStack(alignment: .center, spacing: 1.2) {
+            ForEach(0..<8, id: \.self) { index in
+                let sample = index + samples.count - 8
+                let level = sample < 0 ? 0 : min(1, max(0, samples[sample]))
+                Capsule()
+                    .fill(.white.opacity(sample < 0 ? 0.3 : 0.9))
+                    .frame(maxWidth: 2.3)
+                    .frame(height: max(3, CGFloat(level) * 18))
             }
         }
-        .frame(width: 34, height: 20)
-        .animation(.easeOut(duration: 0.08), value: levels.count)
+        .frame(minWidth: 16, idealWidth: 26, maxWidth: 27)
+        .frame(height: 20)
+        .accessibilityHidden(true)
     }
 }

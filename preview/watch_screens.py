@@ -35,11 +35,26 @@ if not watch:
 
 sim("bootstatus", watch, "-b", limit=200)
 sim("install", watch, str(app), limit=95)
-for mode in ("history", "tail", "focus", "voice", "jump"):
+bundle = "com.wuyi.dshwatch.watchkitapp"
+probe = Path(sim("get_app_container", watch, bundle, "data")) / "tmp/chat-viewport.json"
+measured = {}
+for mode in ("history", "tail", "focus", "voice", "jump", "stay", "stream", "draft"):
+    probe.unlink(missing_ok=True)
     launch = dict(os.environ, SIMCTL_CHILD_SAMPLE_PAGE=mode)
-    print(mode, sim("launch", "--terminate-running-process", watch, "com.wuyi.dshwatch.watchkitapp",
+    print(mode, sim("launch", "--terminate-running-process", watch, bundle,
                     "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", env=launch), flush=True)
     # Allow initial navigation/layout, SwiftUI edge positioning and glass to settle.
     time.sleep(6 if mode == "history" else 4)
     sim("io", watch, "screenshot", str(out / (mode + ".png")))
+    if probe.exists():
+        measured[mode] = json.loads(probe.read_text())
+        print(mode, measured[mode], flush=True)
 sim("shutdown", watch)
+(out / "viewports.json").write_text(json.dumps(measured, indent=2))
+for mode in ("tail", "jump", "stream", "draft"):
+    assert measured[mode]["gap"] <= 4 and measured[mode]["follows"], (mode, measured[mode])
+for mode in ("history", "focus", "voice", "stay"):
+    assert measured[mode]["gap"] > 12 and not measured[mode]["follows"], (mode, measured[mode])
+assert abs(measured["stay"]["offset"] - measured["history"]["offset"]) < 2
+assert measured["stay"]["content"] > measured["history"]["content"]
+assert measured["stream"]["content"] > measured["tail"]["content"]

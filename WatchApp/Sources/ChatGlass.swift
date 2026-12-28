@@ -49,3 +49,22 @@ struct ChatGlassIcon: View {
         .accessibilityLabel(label)
     }
 }
+
+/// Protect the system clock, not the whole navigation bar. The gradient has
+/// no layout or hit-testing footprint; no opaque strip covers the transcript.
+struct ClockContrast: View {
+    var body: some View {
+        LinearGradient(colors: [.black.opacity(0.62), .clear], startPoint: .top, endPoint: .bottom)
+            .frame(height: 54)
+            .overlay(alignment: .top) {
+                EllipticalGradient(stops: [
+                    .init(color: .black.opacity(0.92), location: 0),
+                    .init(color: .black.opacity(0.84), location: 0.52),
+                    .init(color: .clear, location: 1)
+                ], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
+                .frame(width: 134, height: 48)
+            }
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+    }
+}

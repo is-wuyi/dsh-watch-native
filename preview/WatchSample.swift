@@ -38,3 +38,24 @@ struct SampleApp: App {
         }
     }
 }
+
+/// Built in the offline simulator copy only. Measure the SwiftUI viewport,
+/// not elapsed time or an assumed row height, when validating navigation.
+enum WatchLayoutProbe {
+    static func record(_ viewport: ChatViewport, follows: Bool) {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("chat-viewport.json")
+        let value: [String: Any] = ["offset": viewport.offset, "gap": viewport.distance,
+                                    "height": viewport.height, "content": viewport.content, "follows": follows]
+        try! JSONSerialization.data(withJSONObject: value).write(to: path, options: .atomic)
+    }
+
+    @MainActor static func appendReply(to store: ChatStore) async {
+        try? await Task.sleep(for: .seconds(1.4))
+        for line in ["回程沿着水声往下游走，", "遇到岔路向左。", "\n\n最后一座桥旁有一间小木屋，门口可以稍作休息。"] {
+            guard !Task.isCancelled else { return }
+            store.liveText += line
+            store.scrollTick += 1
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+}

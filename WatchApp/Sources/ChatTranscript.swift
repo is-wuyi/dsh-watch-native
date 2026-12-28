@@ -55,7 +55,12 @@ private struct EdgePositionedTranscript<Content: View>: View {
                              content: geo.contentSize.height + geo.contentInsets.bottom,
                              height: geo.containerSize.height)
             } action: { old, current in
-                follow.observe(from: old, to: current)
+                if let target = follow.observe(from: old, to: current) {
+                    position.scrollTo(y: target)
+                }
+                #if WATCH_LAYOUT_SAMPLE
+                WatchLayoutProbe.record(current, follows: follow.follows)
+                #endif
             }
             .onScrollPhaseChange { _, phase in
                 let isUser = phase == .tracking || phase == .interacting || phase == .decelerating
@@ -65,13 +70,15 @@ private struct EdgePositionedTranscript<Content: View>: View {
                 if follow.shouldScrollForUpdate() { position.scrollTo(edge: .bottom) }
             }
             .onChange(of: jump) { _, _ in
+                follow.requestJump()
                 // Deliberately unanimated: long jumps need no estimated row
                 // heights, animation timeout, or second synthetic tap.
                 position.scrollTo(edge: .bottom)
             }
             #if WATCH_LAYOUT_SAMPLE
             .task {
-                guard ProcessInfo.processInfo.environment["SAMPLE_PAGE"] != "tail" else { return }
+                let mode = ProcessInfo.processInfo.environment["SAMPLE_PAGE"] ?? ""
+                guard ["history", "jump", "focus", "voice", "stay"].contains(mode) else { return }
                 try? await Task.sleep(for: .milliseconds(600))
                 position.scrollTo(y: 344)
             }
@@ -118,7 +125,9 @@ private struct LegacyTranscript<Content: View>: View {
                 .coordinateSpace(name: space)
                 .onPreferenceChange(LegacyViewportKey.self) { current in
                     guard let current else { return }
-                    follow.observe(from: previous ?? current, to: current)
+                    if follow.observe(from: previous ?? current, to: current) != nil {
+                        proxy.scrollTo(ChatAnchor.end, anchor: .bottom)
+                    }
                     previous = current
                 }
                 .onAppear { proxy.scrollTo(ChatAnchor.end, anchor: .bottom) }

@@ -37,10 +37,17 @@ struct WatchChatSurface: View {
         GeometryReader { frame in
             let bottom = frame.size.width >= 190 ? CGFloat(6) : CGFloat(4)
             ChatTranscript(follow: $follow, update: store.scrollTick, jump: jump,
-                           endClearance: readerMode ? 14 : bottom + 46) {
+                           endClearance: readerMode ? 18 : bottom + 46) {
                 messages
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) { ClockContrast() }
+            .overlay(alignment: .bottom) {
+                LinearGradient(colors: [.clear, .black.opacity(readerMode ? 0.21 : 0.52)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: readerMode ? 14 : 48)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
             .overlay(alignment: .bottom) {
                 controls
                     .padding(.horizontal, frame.size.width >= 190 ? 11 : 7)
@@ -53,9 +60,12 @@ struct WatchChatSurface: View {
             let mode = ProcessInfo.processInfo.environment["SAMPLE_PAGE"]
             readerMode = mode == "focus"
             showVoiceInput = mode == "voice"
+            if mode == "draft" { store.draft = "还有其他路线吗？" }
             if mode == "jump" {
                 try? await Task.sleep(for: .seconds(1.6))
                 jump += 1
+            } else if mode == "stream" || mode == "stay" {
+                await WatchLayoutProbe.appendReply(to: store)
             }
         }
         #endif
