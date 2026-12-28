@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 30
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -20,10 +20,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Show Xcode
+      - name: Verify Liquid Glass SDK and scroll behavior
         run: |
+          set -euo pipefail
           xcodebuild -version
-          xcrun --sdk watchos --show-sdk-version
+          sdk=$(xcrun --sdk watchos --show-sdk-version)
+          echo "watchOS SDK: $sdk"
+          test "${sdk%%.*}" -ge 26
+          swiftc WatchApp/Sources/ChatScrollFollow.swift tests/ChatFollowTests.swift -o "$RUNNER_TEMP/test-follow"
+          "$RUNNER_TEMP/test-follow"
 
       - name: Install XcodeGen (prebuilt)
         run: |
@@ -61,7 +66,8 @@ jobs:
           cp -R "$WATCH_APP" build/Payload/DSHWatch.app/Watch/DSHWatchWatch.app
           (cd build && zip -qry DSHWatch.ipa Payload)
           ls -lh build/DSHWatch.ipa
-          unzip -l build/DSHWatch.ipa | head -20
+          unzip -tq build/DSHWatch.ipa
+          /usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$WATCH_APP/Info.plist"
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4

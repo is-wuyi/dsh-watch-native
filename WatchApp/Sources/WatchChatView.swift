@@ -1,10 +1,25 @@
 import SwiftUI
 import PhotosUI
-import UIKit
+import WatchKit
 
 struct WatchChatView: View {
     @StateObject private var store: ChatStore
-    @EnvironmentObject private var app: WatchAppModel
+
+    init(route: WatchRoute, client: DSHClient) {
+        _store = StateObject(wrappedValue: ChatStore(client: client, sessionId: route.sessionId, title: route.title))
+    }
+
+    var body: some View {
+        WatchChatSurface(store: store)
+            .task { store.start() }
+            .onDisappear { store.stopPolling() }
+    }
+}
+
+/// A real navigation bar (including the system clock) floats over the same
+/// scroll surface as the composer. Status never inserts a new layout row.
+struct WatchChatSurface: View {
+    @ObservedObject var store: ChatStore
     @Environment(\.dismiss) private var dismiss
     @State private var showActions = false
     @State private var showRename = false
@@ -12,52 +27,75 @@ struct WatchChatView: View {
     @State private var showPhotoPicker = false
     @State private var showTeams = false
     @State private var showVoiceInput = false
-    @State private var isFollowingMessages = true
-    @State private var bottomAnchorY: CGFloat = .greatestFiniteMagnitude
-    @State private var scrollViewportHeight: CGFloat = 0
-    @FocusState private var composerFocused: Bool
+    @State private var showDraft = false
+    @State private var readerMode = false
+    @State private var follow = ChatFollowState()
+    @State private var jump = 0
     @State private var photoItems: [PhotosPickerItem] = []
 
-    init(route: WatchRoute, client: DSHClient) {
-        _store = StateObject(wrappedValue: ChatStore(client: client, sessionId: route.sessionId, title: route.title))
-    }
-
     var body: some View {
-        VStack(spacing: 0) {
-            statusArea
-            messages
-        }
-        .safeAreaInset(edge: .bottom) { composer }
-        .environmentObject(store)
-        .navigationTitle(store.running ? runningStatusText : store.title)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if store.running {
-                    Button {
-                        Task { await store.cancelResponse() }
-                    } label: {
-                        Image(systemName: store.stopping ? "hourglass" : "stop.fill")
-                    }
-                    .disabled(store.stopping)
-                    .accessibilityLabel("停止生成")
-                } else {
-                    Button {
-                        showActions = true
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                }
+        GeometryReader { frame in
+            let bottom = frame.size.width >= 190 ? CGFloat(6) : CGFloat(4)
+            ChatTranscript(follow: $follow, update: store.scrollTick, jump: jump,
+                           endClearance: readerMode ? 14 : bottom + 46) {
+                messages
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) {
+                controls
+                    .padding(.horizontal, frame.size.width >= 190 ? 11 : 7)
+                    .padding(.bottom, bottom)
             }
         }
-        .confirmationDialog("会话操作", isPresented: $showActions, titleVisibility: .hidden) {
+        .ignoresSafeArea(.container, edges: .vertical)
+        .environmentObject(store)
+        .navigationTitle("")
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showActions = true } label: {
+                    Image(systemName: "ellipsis")
+                        .overlay(alignment: .topTrailing) {
+                            if let color = indicator {
+                                Circle().fill(color).frame(width: 5, height: 5)
+                                    .offset(x: 3, y: -5).allowsHitTesting(false)
+                            }
+                        }
+                }
+                .accessibilityLabel("会话菜单，\(status ?? store.title)")
+            }
+        }
+        .confirmationDialog(store.title, isPresented: $showActions, titleVisibility: .visible) {
+            if !store.interactions.isEmpty {
+                Button("处理待办 (\(store.interactions.count))") { store.presentedInteraction = store.interactions.first }
+            }
+            if store.running {
+                Button("停止生成", role: .destructive) { Task { await store.cancelResponse() } }
+                    .disabled(store.stopping)
+            }
+            if !showVoiceInput {
+                Button(readerMode ? "显示输入栏" : "纯阅读") {
+                    readerMode.toggle()
+                    if follow.follows { jump += 1 }
+                }
+                Button("添加图片") { readerMode = false; showPhotoPicker = true }
+                    .disabled(store.pendingImages.count >= 3 || store.sending)
+                Button("语音输入") { readerMode = false; showVoiceInput = true }
+                    .disabled(store.sending)
+            }
             Button("智能体团队") { showTeams = true }
-            Button("重命名") { showRename = true }
             Button("切换模型") { store.showModelPicker = true }
+            Button("重命名") { showRename = true }
             Button("归档会话", role: .destructive) { showArchiveConfirm = true }
             Button("取消", role: .cancel) { }
+        } message: {
+            Text(store.errorMessage ?? status ?? "会话操作")
         }
-        .task { store.start() }
-        .onDisappear { store.stopPolling() }
+        .sheet(isPresented: $showDraft) {
+            WatchDraftEditor(store: store)
+        }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems,
+                      maxSelectionCount: max(1, 3 - store.pendingImages.count), matching: .images)
         .onChange(of: photoItems) { _, items in
             Task { await loadPhotos(items) }
         }
@@ -93,302 +131,122 @@ struct WatchChatView: View {
         }
     }
 
-    private var runningStatusText: String {
-        let base = (store.liveText.isEmpty && store.liveReasoning.isEmpty) ? "思考中" : "回复中"
-        return store.queueCount > 0 ? "\(base)·\(store.queueCount)" : base
+    private var status: String? {
+        if !store.interactions.isEmpty { return store.interactions.contains(where: \.isApproval) ? "待审批" : "待回答" }
+        if store.errorMessage != nil { return "连接异常" }
+        if store.isConnecting { return "连接中" }
+        if store.stopping { return "停止中" }
+        guard store.running else { return nil }
+        let phase = store.liveText.isEmpty ? "思考中" : "回复中"
+        return store.queueCount > 0 ? "\(phase)·\(store.queueCount)" : phase
     }
 
-    @ViewBuilder
-    private var statusArea: some View {
-        if store.isConnecting && store.events.isEmpty {
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.mini)
-                Text("正在连接会话…")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-        } else if !store.interactions.isEmpty || store.errorMessage != nil {
-            VStack(spacing: 4) {
-                if let error = store.errorMessage {
-                    Text(error)
-                        .font(.caption2)
-                        .foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if !store.interactions.isEmpty {
-                    Button {
-                        store.presentedInteraction = store.interactions.first
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "hand.raised.fill")
-                            Text(store.interactions.contains(where: \.isApproval) ? "有操作需要审批" : "有问题需要回答")
-                            Spacer(minLength: 0)
-                            Text("\(store.interactions.count)")
-                                .font(.caption2)
-                        }
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(Color.orange.opacity(0.22), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-        }
+    private var indicator: Color? {
+        if !store.interactions.isEmpty { return .orange }
+        if store.errorMessage != nil { return .red }
+        if store.isConnecting || store.stopping { return .secondary }
+        guard store.running else { return nil }
+        return store.liveText.isEmpty ? .cyan : .mint
     }
 
     private var messages: some View {
-        ScrollViewReader { proxy in
-            ZStack(alignment: .bottom) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        if store.hasOlder {
-                            Button {
-                                Task { await store.loadOlder() }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    if store.isLoadingOlder { ProgressView().controlSize(.mini) }
-                                    Text(store.isLoadingOlder ? "加载中…" : "加载更早的消息")
-                                }
-                                .font(.caption2)
-                                .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(store.isLoadingOlder)
-                        }
-                        ForEach(Array(store.events.enumerated()), id: \.offset) { _, event in
-                            WatchChatEventRow(event: event)
-                        }
-                        WatchLiveMessageView()
-                        Color.clear
-                            .frame(height: 1)
-                            .id("bottom")
-                            .background(
-                                GeometryReader { geo in
-                                    Color.clear.preference(
-                                        key: ChatBottomAnchorPreferenceKey.self,
-                                        value: geo.frame(in: .named("chatScroll")).maxY
-                                    )
-                                }
-                            )
-                    }
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 4)
+        LazyVStack(alignment: .leading, spacing: 10) {
+            if store.hasOlder {
+                Button(store.isLoadingOlder ? "加载中…" : "加载更早的消息") {
+                    Task { await store.loadOlder() }
                 }
-                .scrollIndicators(.hidden)
-                .coordinateSpace(name: "chatScroll")
-                .background(
-                    GeometryReader { geo in
-                        Color.clear.preference(
-                            key: ChatViewportHeightPreferenceKey.self,
-                            value: geo.size.height
-                        )
-                    }
-                )
-                .chatScrollFollowTracking(isFollowing: $isFollowingMessages)
-                .onPreferenceChange(ChatBottomAnchorPreferenceKey.self) { value in
-                    bottomAnchorY = value
-                    if value < .greatestFiniteMagnitude,
-                       scrollViewportHeight > 0,
-                       value <= scrollViewportHeight + 28 {
-                        isFollowingMessages = true
-                    }
-                }
-                .onPreferenceChange(ChatViewportHeightPreferenceKey.self) { value in
-                    scrollViewportHeight = value
-                    if bottomAnchorY < .greatestFiniteMagnitude,
-                       value > 0,
-                       bottomAnchorY <= value + 28 {
-                        isFollowingMessages = true
-                    }
-                }
-                .onChange(of: store.scrollTick) { _, _ in
-                    guard isFollowingMessages else { return }
-                    withAnimation(.easeOut(duration: 0.12)) {
-                        proxy.scrollTo("bottom", anchor: .bottom)
-                    }
-                }
-                .onAppear {
-                    proxy.scrollTo("bottom", anchor: .bottom)
-                }
+                .font(.caption2)
+                .disabled(store.isLoadingOlder)
+            }
+            ForEach(store.transcript) { item in
+                WatchChatEventRow(event: item.event)
+            }
+            WatchLiveMessageView()
+            if store.transcript.isEmpty && store.liveText.isEmpty && store.liveReasoning.isEmpty {
+                Text(store.errorMessage ?? status ?? "发送消息开始对话")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 20)
+            }
+        }
+    }
 
-                if !isFollowingMessages {
-                    Button {
-                        isFollowingMessages = true
-                        withAnimation(.easeOut(duration: 0.15)) {
-                            proxy.scrollTo("bottom", anchor: .bottom)
-                        }
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 100_000_000)
-                            guard isFollowingMessages else { return }
-                            withAnimation(.easeOut(duration: 0.15)) {
-                                proxy.scrollTo("bottom", anchor: .bottom)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "arrow.down")
-                            .font(.system(size: 12, weight: .bold))
-                            .frame(width: 28, height: 28)
-                            .background(Color.black.opacity(0.75), in: Circle())
-                            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+    @ViewBuilder private var controls: some View {
+        if showVoiceInput {
+            VoiceInputBar(client: store.client, onText: { store.draft += $0 },
+                          onClose: { showVoiceInput = false })
+        } else if readerMode {
+            if !follow.follows {
+                HStack { Spacer(minLength: 0); jumpButton }
+            }
+        } else {
+            HStack(spacing: 0) {
+                if !follow.follows {
+                    jumpButton
+                } else if let pending = store.interactions.first {
+                    ChatGlassIcon(symbol: "hand.raised.fill", label: "处理待办", tint: .orange.opacity(0.4)) {
+                        store.presentedInteraction = pending
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.white)
-                    .padding(.bottom, 1)
-                    .transition(.opacity)
-                    .accessibilityLabel("回到底部")
+                } else {
+                    ChatGlassIcon(symbol: "photo", label: store.pendingImages.isEmpty ? "添加图片" : "管理图片",
+                                  badge: store.pendingImages.count) {
+                        if store.pendingImages.isEmpty { showPhotoPicker = true } else { showDraft = true }
+                    }
+                    .disabled(store.sending)
+                }
+                compose.disabled(store.sending)
+                if store.canSend || store.sending {
+                    ChatGlassIcon(symbol: store.sending ? "hourglass" : "arrow.up", label: "发送",
+                                  tint: .blue.opacity(0.65)) {
+                        Task { if await store.send() { jump += 1 } }
+                    }
+                    .disabled(store.sending)
+                } else {
+                    ChatGlassIcon(symbol: "mic.fill", label: "语音输入") { showVoiceInput = true }
                 }
             }
         }
     }
 
-    private var composer: some View {
-        VStack(spacing: 5) {
-            if showVoiceInput {
-                VoiceInputBar(
-                    client: store.client,
-                    onText: { text in
-                        if store.draft.isEmpty {
-                            store.draft = text
-                        } else {
-                            store.draft += text
-                        }
-                        showVoiceInput = false
-                    },
-                    onClose: {
-                        showVoiceInput = false
-                    }
-                )
-            } else {
-                standardComposerBody
-            }
+    private var jumpButton: some View {
+        ChatGlassIcon(symbol: "arrow.down", label: "回到最新", tint: .blue.opacity(0.52)) {
+            WKInterfaceDevice.current().play(.click)
+            jump += 1
         }
-        .padding(.horizontal, 4)
-        .padding(.top, 4)
-        .padding(.bottom, -4)
-        .background(.ultraThinMaterial)
-        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems, maxSelectionCount: 3, matching: .images)
     }
 
-    @ViewBuilder
-    private var standardComposerBody: some View {
-        if !store.pendingImages.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(store.pendingImages) { pending in
-                        ZStack(alignment: .topTrailing) {
-                            if let image = UIImage(data: pending.data) {
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 42, height: 42)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            }
-                            Button {
-                                store.removePendingImage(pending.id)
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.caption)
-                                    .symbolRenderingMode(.palette)
-                                    .foregroundStyle(.white, .black)
-                            }
-                            .buttonStyle(.plain)
-                            .offset(x: 4, y: -4)
-                        }
+    @ViewBuilder private var compose: some View {
+        if store.draft.isEmpty && store.pendingImages.isEmpty {
+            // A native input link has a fully custom label and invokes the
+            // system keyboard without another on-screen TextField bezel.
+            TextFieldLink(prompt: Text("消息")) {
+                if follow.follows {
+                    HStack(spacing: 4) {
+                        if let color = indicator { Circle().fill(color).frame(width: 5, height: 5) }
+                        Text(status ?? "输入消息").lineLimit(1).minimumScaleFactor(0.76)
                     }
+                    .font(.footnote).padding(.horizontal, 5)
+                    .frame(maxWidth: .infinity).frame(height: 36).chatGlass()
+                    .frame(height: 44).contentShape(Rectangle())
+                } else {
+                    Image(systemName: "square.and.pencil").font(.system(size: 15, weight: .semibold))
+                        .frame(width: 36, height: 36).chatGlass()
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                .padding(.horizontal, 4)
-            }
-        }
-        HStack(alignment: .center, spacing: 4) {
-            Button {
-                showPhotoPicker = true
-            } label: {
-                Image(systemName: "photo")
-                    .font(.system(size: 14, weight: .medium))
-                    .frame(width: 28, height: 28)
-                    .background(Color.white.opacity(0.09), in: Circle())
-            }
+            } onSubmit: { text in store.draft = text }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .accessibilityLabel("添加图片")
-
-            ZStack(alignment: .trailing) {
-                // watchOS 26 draws an intrinsic gray capsule behind SwiftUI TextField,
-                // and .textFieldStyle(.plain) no longer removes it. Keep the real
-                // TextField as an invisible input layer and paint our own compact capsule.
-                TextField("", text: $store.draft)
-                    .textFieldStyle(.plain)
-                    .font(.footnote)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($composerFocused)
-                    .opacity(0.001)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 32)
-
-                HStack(spacing: 0) {
-                    Text(store.draft.isEmpty ? "输入消息…" : store.draft)
-                        .font(.footnote)
-                        .foregroundStyle(store.draft.isEmpty ? Color.secondary : Color.primary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.leading, 10)
-                .padding(.trailing, 32)
-                .frame(height: 32)
-                .frame(maxWidth: .infinity)
-                .background(Color.white.opacity(0.09), in: Capsule())
-                .contentShape(Capsule())
-                .onTapGesture { composerFocused = true }
-
-                Button {
-                    composerFocused = false
-                    showVoiceInput = true
-                } label: {
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 26, height: 26)
-                        .background(Color.white.opacity(0.12), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .padding(.trailing, 3)
-                .accessibilityLabel("语音输入")
-            }
             .frame(maxWidth: .infinity)
-            .layoutPriority(1)
-
-            Button {
-                composerFocused = false
-                isFollowingMessages = true
-                Task { await store.send() }
-            } label: {
-                Group {
-                    if store.sending {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Image(systemName: "arrow.up")
-                            .font(.footnote.weight(.bold))
-                    }
-                }
-                .frame(width: 32, height: 32)
-                .foregroundStyle(store.canSend && !store.sending ? Color.white : Color.secondary)
-                .background(
-                    Circle().fill(store.canSend && !store.sending ? Color.accentColor : Color.white.opacity(0.12))
-                )
-                .contentShape(Circle())
+            .accessibilityLabel("输入消息")
+        } else {
+            Button { showDraft = true } label: {
+                Text(store.draft.isEmpty ? "\(store.pendingImages.count) 张图" : store.draft)
+                    .font(.footnote).lineLimit(1).truncationMode(.tail)
+                    .padding(.horizontal, 7)
+                    .frame(maxWidth: .infinity).frame(height: 36).chatGlass()
+                    .frame(height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(!store.canSend || store.sending)
+            .accessibilityHint("编辑草稿或管理图片")
         }
     }
 

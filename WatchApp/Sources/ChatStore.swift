@@ -10,13 +10,37 @@ struct WatchPendingImage: Identifiable, Equatable {
     let name: String?
 }
 
+/// Use the session sequence for stable identity across paging and reconnects.
+/// If older servers omit it, a suffix index survives history prepends.
+struct TranscriptRow: Identifiable {
+    let id: String
+    let event: DSHChatEvent
+
+    static func make(_ events: [DSHChatEvent]) -> [TranscriptRow] {
+        events.enumerated().compactMap { index, event in
+            switch event.type {
+            case "user/message", "assistant/message", "tool/call", "tool/result": break
+            case "turn/end":
+                guard let kind = event.reason?.turn?.kind, kind == "error" || kind == "aborted" else { return nil }
+            default: return nil
+            }
+            let key = event.sessionSeq.map { "s:\($0)" } ?? event.messageId.map { "m:\($0)" }
+                ?? event.callId.map { "c:\($0)" } ?? "offset:\(events.count - index)"
+            return TranscriptRow(id: "\(event.type)/\(key)", event: event)
+        }
+    }
+}
+
 @MainActor
 final class ChatStore: ObservableObject {
     let client: DSHClient
     let sessionId: String
 
     @Published var title: String
-    @Published var events: [DSHChatEvent] = []
+    @Published var events: [DSHChatEvent] = [] {
+        didSet { transcript = TranscriptRow.make(events) }
+    }
+    private(set) var transcript: [TranscriptRow] = []
     @Published var liveText = ""
     @Published var liveReasoning = ""
     @Published var liveAttemptId: String?
@@ -194,8 +218,8 @@ final class ChatStore: ObservableObject {
         !sending && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingImages.isEmpty)
     }
 
-    func send() async {
-        guard canSend else { return }
+    func send() async -> Bool {
+        guard canSend else { return false }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let images = pendingImages.map { image in
             DSHOutgoingImage(name: image.name, mediaType: image.mediaType, data: image.data.base64EncodedString())
@@ -214,8 +238,10 @@ final class ChatStore: ObservableObject {
                 running = true
             }
             alertMessage = nil
+            return true
         } catch {
             alertMessage = error.localizedDescription
+            return false
         }
     }
 

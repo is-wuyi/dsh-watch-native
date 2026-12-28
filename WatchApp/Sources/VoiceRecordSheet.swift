@@ -18,14 +18,15 @@ struct VoiceInputBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 2) {
             leading
             Spacer(minLength: 2)
             controls
         }
-        .padding(.horizontal, 8)
-        .frame(height: 32)
-        .background(Color.white.opacity(0.08), in: Capsule())
+        .padding(.leading, 10)
+        .frame(height: 36)
+        .chatGlass(interactive: false)
+        .frame(height: 44)
         .task { await begin() }
         .onChange(of: recorder.elapsed) { _, elapsed in
             if phase == .recording, elapsed >= 60 {
@@ -52,10 +53,13 @@ struct VoiceInputBar: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         case .recording:
-            CompactVoiceWaveformView(levels: recorder.levels)
-            Text(timeText)
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 3) {
+                    CompactVoiceWaveformView(levels: recorder.levels)
+                    Text(timeText).font(.caption2.monospacedDigit()).fixedSize()
+                }
+                Text(timeText).font(.caption2.monospacedDigit()).minimumScaleFactor(0.7).lineLimit(1)
+            }
         case .transcribing:
             ProgressView().controlSize(.mini).scaleEffect(0.6)
             Text("识别中…")
@@ -92,6 +96,7 @@ struct VoiceInputBar: View {
                         .fill(Color.red)
                         .frame(width: 9, height: 9)
                 }
+                .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("停止录音")
@@ -105,6 +110,7 @@ struct VoiceInputBar: View {
                     .font(.system(size: 10, weight: .semibold))
                     .frame(width: 24, height: 24)
                     .background(Color.white.opacity(0.12), in: Circle())
+                .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(.white)
@@ -119,6 +125,7 @@ struct VoiceInputBar: View {
                 .font(.system(size: 10, weight: .semibold))
                 .frame(width: 24, height: 24)
                 .background(Color.white.opacity(0.12), in: Circle())
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
@@ -244,7 +251,7 @@ struct CompactVoiceWaveformView: View {
                 }
             }
         }
-        .frame(width: 42, height: 20)
+        .frame(width: 34, height: 20)
         .animation(.easeOut(duration: 0.08), value: levels.count)
     }
 }

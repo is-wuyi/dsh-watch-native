@@ -113,9 +113,9 @@ struct WatchMessageCard: View {
                 .foregroundStyle(Color.accentColor)
             }
         }
-        .padding(8)
+        .padding(isUser ? 8 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isUser ? Color.accentColor.opacity(0.16) : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(isUser ? Color.accentColor.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -406,9 +406,7 @@ struct WatchLiveMessageView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
     }
 }
