@@ -48,6 +48,17 @@ struct WatchChatSurface: View {
             }
         }
         .ignoresSafeArea(.container, edges: .vertical)
+        #if WATCH_LAYOUT_SAMPLE
+        .task {
+            let mode = ProcessInfo.processInfo.environment["SAMPLE_PAGE"]
+            readerMode = mode == "focus"
+            showVoiceInput = mode == "voice"
+            if mode == "jump" {
+                try? await Task.sleep(for: .seconds(1.6))
+                jump += 1
+            }
+        }
+        #endif
         .environmentObject(store)
         .navigationTitle("")
         .toolbarBackground(.hidden, for: .navigationBar)

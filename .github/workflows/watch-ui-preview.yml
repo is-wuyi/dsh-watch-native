@@ -40,3 +40,32 @@ jobs:
           name: watch-ui-previews
           path: preview-output
           if-no-files-found: error
+
+  watch-screens:
+    runs-on: macos-26
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create standalone simulator-only fixture
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl list runtimes available
+          curl -fsSL --retry 4 -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/gen"
+          mkdir "$RUNNER_TEMP/sample"
+          cp -R WatchApp Shared iOSApp project.yml "$RUNNER_TEMP/sample/"
+          cp preview/WatchSample.swift "$RUNNER_TEMP/sample/WatchApp/Sources/DSHWatchApp.swift"
+          cd "$RUNNER_TEMP/sample"
+          # A standalone preview avoids waiting on a paired phone or real services.
+          ruby -ryaml -e 'spec = YAML.load_file("project.yml"); info = spec["targets"]["DSHWatchWatch"]["info"]["properties"]; info.delete("WKCompanionAppBundleIdentifier"); info["WKWatchOnly"] = true; File.write("project.yml", spec.to_yaml)'
+          "$RUNNER_TEMP/gen/xcodegen/bin/xcodegen" generate --spec project.yml
+          xcodebuild -quiet -project DSHWatch.xcodeproj -scheme DSHWatchWatch -configuration Debug -sdk watchsimulator -destination "generic/platform=watchOS Simulator" -derivedDataPath "$RUNNER_TEMP/sample-build" SWIFT_ACTIVE_COMPILATION_CONDITIONS="DEBUG WATCH_LAYOUT_SAMPLE" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Capture native watchOS views
+        run: python3 preview/watch_screens.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watch-native-screens
+          path: ${{ runner.temp }}/watch-screens/
+          if-no-files-found: warn

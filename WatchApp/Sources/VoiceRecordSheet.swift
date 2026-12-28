@@ -27,7 +27,15 @@ struct VoiceInputBar: View {
         .frame(height: 36)
         .chatGlass(interactive: false)
         .frame(height: 44)
+        #if WATCH_LAYOUT_SAMPLE
+        .task {
+            phase = .recording
+            recorder.elapsed = 12
+            recorder.levels = [0.23, 0.5, 0.82, 0.3, 0.7, 1.0, 0.45, 0.28, 0.62, 0.18]
+        }
+        #else
         .task { await begin() }
+        #endif
         .onChange(of: recorder.elapsed) { _, elapsed in
             if phase == .recording, elapsed >= 60 {
                 workTask?.cancel()
@@ -110,7 +118,7 @@ struct VoiceInputBar: View {
                     .font(.system(size: 10, weight: .semibold))
                     .frame(width: 24, height: 24)
                     .background(Color.white.opacity(0.12), in: Circle())
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(.white)

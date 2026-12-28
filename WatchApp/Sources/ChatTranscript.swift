@@ -69,6 +69,13 @@ private struct EdgePositionedTranscript<Content: View>: View {
                 // heights, animation timeout, or second synthetic tap.
                 position.scrollTo(edge: .bottom)
             }
+            #if WATCH_LAYOUT_SAMPLE
+            .task {
+                guard ProcessInfo.processInfo.environment["SAMPLE_PAGE"] != "tail" else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                position.scrollTo(y: 344)
+            }
+            #endif
             .chatEdgeToEdge()
     }
 }
