@@ -37,9 +37,11 @@ sim("bootstatus", watch, "-b", limit=200)
 sim("install", watch, str(app), limit=95)
 bundle = "com.wuyi.dshwatch.watchkitapp"
 probe = Path(sim("get_app_container", watch, bundle, "data")) / "tmp/chat-viewport.json"
+bottom = probe.with_name("chat-last-line.txt")
 measured = {}
-for mode in ("history", "tail", "focus", "voice", "jump", "stay", "stream", "draft"):
+for mode in ("history", "tail", "focus", "voice", "jump", "stay", "stream", "draft", "long", "longJump"):
     probe.unlink(missing_ok=True)
+    bottom.unlink(missing_ok=True)
     launch = dict(os.environ, SIMCTL_CHILD_SAMPLE_PAGE=mode)
     print(mode, sim("launch", "--terminate-running-process", watch, bundle,
                     "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", env=launch), flush=True)
@@ -48,11 +50,17 @@ for mode in ("history", "tail", "focus", "voice", "jump", "stay", "stream", "dra
     sim("io", watch, "screenshot", str(out / (mode + ".png")))
     if probe.exists():
         measured[mode] = json.loads(probe.read_text())
+        if bottom.exists():
+            measured[mode]["lastLine"] = float(bottom.read_text())
         print(mode, measured[mode], flush=True)
 sim("shutdown", watch)
 (out / "viewports.json").write_text(json.dumps(measured, indent=2))
-for mode in ("tail", "jump", "stream", "draft"):
-    assert measured[mode]["gap"] <= 4 and measured[mode]["follows"], (mode, measured[mode])
+for mode in ("tail", "jump", "stream", "draft", "long", "longJump"):
+    v = measured[mode]
+    assert v["gap"] <= 4 and v["follows"], (mode, v)
+    # Independently check the physical position of the end of the last row.
+    # A lazy extent estimate alone can falsely report a zero gap.
+    assert 40 <= v["height"] - v["lastLine"] <= 58, (mode, v)
 for mode in ("history", "focus", "voice", "stay"):
     assert measured[mode]["gap"] > 12 and not measured[mode]["follows"], (mode, measured[mode])
 assert abs(measured["stay"]["offset"] - measured["history"]["offset"]) < 2

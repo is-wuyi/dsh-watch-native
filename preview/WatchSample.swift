@@ -11,12 +11,15 @@ struct SampleApp: App {
     @MainActor static func makeChat() -> ChatStore {
         let client = DSHClient(baseURL: URL(string: "https://example.invalid")!, token: "")
         let store = ChatStore(client: client, sessionId: "preview", title: "山谷徒步")
-        let rows = [
+        var rows = [
             ("user/message", "日落前想走一条轻松点的路线，怎么安排？"),
             ("assistant/message", "## 沿溪谷走到白桦林\n\n出发前看一眼西边的云。如果云层已经遮住山脊，就沿着小溪走，不必赶去山顶。\n\n石桥边有一棵老松树。过桥以后向左走，沿途会看到三处浅滩。第二处最宽，适合停下来喝水。"),
             ("assistant/message", "## 林间的光线\n\n下午的阳光会从树梢斜着落下来。你可以把步子放慢一点，看风怎样把树影推到水面上。\n\n沿溪流再走十分钟，会看见一条向右弯的小径。沿着路标走到木桥，就能看见对岸的白桦林。"),
             ("assistant/message", "## 返程提醒\n\n不必等太阳完全落山。林子里天黑得早，最好在日落前四十分钟原路返回。\n\n**最后一段**经过溪边的湿石头，慢一点走。")
         ]
+        if ProcessInfo.processInfo.environment["SAMPLE_PAGE"]?.hasPrefix("long") == true {
+            rows = Array(repeating: rows, count: 15).flatMap { $0 }
+        }
         store.events = rows.enumerated().map { index, row in
             let object: [String: Any] = ["sessionSeq": index + 1, "type": row.0,
                                           "content": [["type": "text", "text": row.1]]]
@@ -42,6 +45,11 @@ struct SampleApp: App {
 /// Built in the offline simulator copy only. Measure the SwiftUI viewport,
 /// not elapsed time or an assumed row height, when validating navigation.
 enum WatchLayoutProbe {
+    static func recordBottom(_ y: CGFloat) {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("chat-last-line.txt")
+        try! String(describing: y).write(to: path, atomically: true, encoding: .utf8)
+    }
+
     static func record(_ viewport: ChatViewport, follows: Bool) {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("chat-viewport.json")
         let value: [String: Any] = ["offset": viewport.offset, "gap": viewport.distance,

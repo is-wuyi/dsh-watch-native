@@ -61,7 +61,7 @@ struct WatchChatSurface: View {
             readerMode = mode == "focus"
             showVoiceInput = mode == "voice"
             if mode == "draft" { store.draft = "还有其他路线吗？" }
-            if mode == "jump" {
+            if mode == "jump" || mode == "longJump" {
                 try? await Task.sleep(for: .seconds(1.6))
                 jump += 1
             } else if mode == "stream" || mode == "stay" {
@@ -171,7 +171,13 @@ struct WatchChatSurface: View {
     }
 
     private var messages: some View {
-        LazyVStack(alignment: .leading, spacing: 10) {
+        // Keep the final rows and live reply in the real layout. A fully lazy
+        // stack can report zero distance while its last paragraph is offscreen.
+        // Earlier pages stay lazy so scrolling a long thread does not load
+        // every image or format every historical Markdown block at once.
+        let rows = store.transcript
+        let recent = rows.suffix(8)
+        return VStack(alignment: .leading, spacing: 10) {
             if store.hasOlder {
                 Button(store.isLoadingOlder ? "加载中…" : "加载更早的消息") {
                     Task { await store.loadOlder() }
@@ -179,7 +185,14 @@ struct WatchChatSurface: View {
                 .font(.caption2)
                 .disabled(store.isLoadingOlder)
             }
-            ForEach(store.transcript) { item in
+            if rows.count > recent.count {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(rows.dropLast(recent.count)) { item in
+                        WatchChatEventRow(event: item.event)
+                    }
+                }
+            }
+            ForEach(recent) { item in
                 WatchChatEventRow(event: item.event)
             }
             WatchLiveMessageView()
@@ -190,6 +203,11 @@ struct WatchChatSurface: View {
                     .padding(.vertical, 20)
             }
         }
+        #if WATCH_LAYOUT_SAMPLE
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { y in
+            WatchLayoutProbe.recordBottom(y)
+        }
+        #endif
     }
 
     @ViewBuilder private var controls: some View {

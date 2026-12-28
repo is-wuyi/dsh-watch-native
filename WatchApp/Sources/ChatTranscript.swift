@@ -78,7 +78,7 @@ private struct EdgePositionedTranscript<Content: View>: View {
             #if WATCH_LAYOUT_SAMPLE
             .task {
                 let mode = ProcessInfo.processInfo.environment["SAMPLE_PAGE"] ?? ""
-                guard ["history", "jump", "focus", "voice", "stay"].contains(mode) else { return }
+                guard ["history", "jump", "focus", "voice", "stay", "longJump"].contains(mode) else { return }
                 try? await Task.sleep(for: .milliseconds(600))
                 position.scrollTo(y: 344)
             }
