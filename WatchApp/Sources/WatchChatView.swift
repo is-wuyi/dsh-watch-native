@@ -29,13 +29,23 @@ struct WatchChatView: View {
         }
         .safeAreaInset(edge: .bottom) { composer }
         .environmentObject(store)
-        .navigationTitle(store.title)
+        .navigationTitle(store.running ? runningStatusText : store.title)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showActions = true
-                } label: {
-                    Image(systemName: "ellipsis")
+                if store.running {
+                    Button {
+                        Task { await store.cancelResponse() }
+                    } label: {
+                        Image(systemName: store.stopping ? "hourglass" : "stop.fill")
+                    }
+                    .disabled(store.stopping)
+                    .accessibilityLabel("停止生成")
+                } else {
+                    Button {
+                        showActions = true
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
                 }
             }
         }
@@ -85,7 +95,7 @@ struct WatchChatView: View {
 
     private var runningStatusText: String {
         let base = (store.liveText.isEmpty && store.liveReasoning.isEmpty) ? "思考中" : "回复中"
-        return store.queueCount > 0 ? "\(base) · 队列 \(store.queueCount)" : base
+        return store.queueCount > 0 ? "\(base)·\(store.queueCount)" : base
     }
 
     @ViewBuilder
@@ -100,39 +110,13 @@ struct WatchChatView: View {
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
-        } else if store.running || !store.interactions.isEmpty || store.errorMessage != nil {
+        } else if !store.interactions.isEmpty || store.errorMessage != nil {
             VStack(spacing: 4) {
                 if let error = store.errorMessage {
                     Text(error)
                         .font(.caption2)
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if store.running {
-                    HStack(spacing: 5) {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .scaleEffect(0.55)
-                        Text(runningStatusText)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Spacer(minLength: 2)
-                        Button {
-                            Task { await store.cancelResponse() }
-                        } label: {
-                            Image(systemName: store.stopping ? "hourglass" : "stop.fill")
-                                .font(.system(size: 9, weight: .bold))
-                                .frame(width: 22, height: 22)
-                                .background(Circle().fill(Color.white.opacity(0.14)))
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Color.white)
-                        .disabled(store.stopping)
-                        .accessibilityLabel("停止生成")
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
                 }
                 if !store.interactions.isEmpty {
                     Button {
@@ -239,16 +223,25 @@ struct WatchChatView: View {
                         withAnimation(.easeOut(duration: 0.15)) {
                             proxy.scrollTo("bottom", anchor: .bottom)
                         }
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 100_000_000)
+                            guard isFollowingMessages else { return }
+                            withAnimation(.easeOut(duration: 0.15)) {
+                                proxy.scrollTo("bottom", anchor: .bottom)
+                            }
+                        }
                     } label: {
                         Image(systemName: "arrow.down")
-                            .font(.system(size: 11, weight: .bold))
-                            .frame(width: 26, height: 26)
-                            .background(Color.black.opacity(0.68), in: Circle())
-                            .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
+                            .font(.system(size: 12, weight: .bold))
+                            .frame(width: 28, height: 28)
+                            .background(Color.black.opacity(0.75), in: Circle())
+                            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.white)
-                    .padding(.bottom, 3)
+                    .padding(.bottom, 1)
                     .transition(.opacity)
                     .accessibilityLabel("回到底部")
                 }
@@ -278,7 +271,8 @@ struct WatchChatView: View {
             }
         }
         .padding(.horizontal, 4)
-        .padding(.vertical, 4)
+        .padding(.top, 4)
+        .padding(.bottom, -4)
         .background(.ultraThinMaterial)
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems, maxSelectionCount: 3, matching: .images)
     }
