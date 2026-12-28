@@ -15,9 +15,8 @@ out = root / "watch-screens"
 out.mkdir(exist_ok=True)
 app = root / "sample-build/Build/Products/Debug-watchsimulator/DSHWatchWatch.app"
 info = json.loads(sim("list", "--json"))
-runtime = max((r for r in info["runtimes"] if r.get("isAvailable")
-               and r["name"].startswith("watchOS 26.")),
-              key=lambda r: tuple(int(s) for s in r["version"].split(".")))
+sdk = subprocess.check_output(["xcrun", "--sdk", "watchsimulator", "--show-sdk-version"], text=True).strip()
+runtime = next(r for r in info["runtimes"] if r.get("isAvailable") and r["name"] == "watchOS " + sdk)
 kinds = {d["name"]: d["identifier"] for d in info["devicetypes"]}
 watch = None
 for name in ["Apple Watch Series 7 (45mm)", "Apple Watch Series 9 (45mm)",

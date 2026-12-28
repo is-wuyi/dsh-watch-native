@@ -4,13 +4,23 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      watch_screens:
+        description: Also run offline watch simulator checks on the same Mac
+        type: boolean
+        default: false
+      macos_pool:
+        description: Hosted Mac image with Xcode 26.3
+        type: choice
+        options: [macos-15-intel, macos-15, macos-26-intel, macos-26]
+        default: macos-15-intel
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.macos_pool || 'macos-15-intel' }}
     timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
@@ -76,3 +86,16 @@ jobs:
           name: DSHWatch-unsigned-ipa
           path: build/DSHWatch.ipa
           if-no-files-found: error
+
+      - name: Capture native watchOS views
+        if: inputs.watch_screens
+        run: |
+          set -euo pipefail
+          bash preview/build-watch-sample.sh
+          python3 preview/watch_screens.py
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.watch_screens
+        with:
+          name: watch-native-screens
+          path: ${{ runner.temp }}/watch-screens/
+          if-no-files-found: warn
