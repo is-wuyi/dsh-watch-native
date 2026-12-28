@@ -61,12 +61,21 @@ struct WatchChatSurface: View {
             readerMode = mode == "focus"
             showVoiceInput = mode == "voice"
             if mode == "draft" { store.draft = "还有其他路线吗？" }
+            if mode == "snapshot" {
+                let initial = store.events
+                store.events = []
+                try? await Task.sleep(for: .milliseconds(750))
+                store.events = initial
+                store.scrollTick += 1
+            }
             if mode == "jump" || mode == "longJump" {
-                try? await Task.sleep(for: .seconds(1.6))
+                try? await Task.sleep(for: .seconds(2.5))
                 jump += 1
             } else if mode == "stream" || mode == "stay" {
                 await WatchLayoutProbe.appendReply(to: store)
             }
+            try? await Task.sleep(for: .milliseconds(900))
+            if !Task.isCancelled { WatchLayoutProbe.ready(mode) }
         }
         #endif
         .environmentObject(store)

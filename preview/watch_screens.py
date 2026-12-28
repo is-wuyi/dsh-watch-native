@@ -32,20 +32,27 @@ for name in ["Apple Watch Series 7 (45mm)", "Apple Watch Series 9 (45mm)",
 if not watch:
     raise RuntimeError("No supported watchOS simulator")
 
-sim("bootstatus", watch, "-b", limit=200)
+sim("bootstatus", watch, "-b", limit=320)
 sim("install", watch, str(app), limit=95)
 bundle = "com.wuyi.dshwatch.watchkitapp"
 probe = Path(sim("get_app_container", watch, bundle, "data")) / "tmp/chat-viewport.json"
 bottom = probe.with_name("chat-last-line.txt")
+phase = probe.with_name("chat-phase.txt")
 measured = {}
-for mode in ("history", "tail", "focus", "voice", "jump", "stay", "stream", "draft", "long", "longJump"):
+for mode in ("history", "tail", "focus", "voice", "jump", "stay", "stream", "draft", "long", "longJump", "snapshot"):
     probe.unlink(missing_ok=True)
     bottom.unlink(missing_ok=True)
+    phase.unlink(missing_ok=True)
     launch = dict(os.environ, SIMCTL_CHILD_SAMPLE_PAGE=mode)
     print(mode, sim("launch", "--terminate-running-process", watch, bundle,
                     "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", env=launch), flush=True)
-    # Allow initial navigation/layout, SwiftUI edge positioning and glass to settle.
-    time.sleep(6 if mode == "history" else 4)
+    # Synchronize with fixture completion, not the launch speed of the runner.
+    deadline = time.monotonic() + 30
+    while not phase.exists() or phase.read_text() != mode:
+        if time.monotonic() > deadline:
+            raise TimeoutError("Sample did not complete: " + mode)
+        time.sleep(0.25)
+    time.sleep(0.8)
     sim("io", watch, "screenshot", str(out / (mode + ".png")))
     if probe.exists():
         measured[mode] = json.loads(probe.read_text())
@@ -54,7 +61,7 @@ for mode in ("history", "tail", "focus", "voice", "jump", "stay", "stream", "dra
         print(mode, measured[mode], flush=True)
 sim("shutdown", watch)
 (out / "viewports.json").write_text(json.dumps(measured, indent=2))
-for mode in ("tail", "jump", "stream", "draft", "long", "longJump"):
+for mode in ("tail", "jump", "stream", "draft", "long", "longJump", "snapshot"):
     v = measured[mode]
     assert v["gap"] <= 4 and v["follows"], (mode, v)
     # Independently check the physical position of the end of the last row.

@@ -42,28 +42,37 @@ private struct EdgePositionedTranscript<Content: View>: View {
     let update: Int
     let jump: Int
     @ViewBuilder let content: () -> Content
-    @State private var position = ScrollPosition(edge: .bottom)
+    // Let the scroll view establish its container first. Setting two bottom
+    // anchors during navigation can pin the estimated, pre-layout extent.
+    @State private var position = ScrollPosition(edge: .top)
+    @State private var layoutTarget: CGFloat?
 
     var body: some View {
         ScrollView { content() }
             .scrollIndicators(.hidden)
             .contentMargins(.vertical, 0, for: .scrollContent)
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
             .scrollPosition($position)
             .onScrollGeometryChange(for: ChatViewport.self) { geo in
                 ChatViewport(offset: geo.contentOffset.y,
                              content: geo.contentSize.height + geo.contentInsets.bottom,
                              height: geo.containerSize.height)
             } action: { old, current in
-                if let target = follow.observe(from: old, to: current) {
-                    position.scrollTo(y: target)
-                }
+                layoutTarget = follow.observe(from: old, to: current)
                 #if WATCH_LAYOUT_SAMPLE
                 WatchLayoutProbe.record(current, follows: follow.follows)
                 #endif
             }
+            .task(id: layoutTarget) {
+                guard let target = layoutTarget else { return }
+                // Apply the correction after the layout pass that measured it.
+                // A new measurement or a user gesture invalidates a stale target.
+                await Task.yield()
+                guard !Task.isCancelled, layoutTarget == target, !follow.interacting else { return }
+                position.scrollTo(edge: .bottom)
+            }
             .onScrollPhaseChange { _, phase in
                 let isUser = phase == .tracking || phase == .interacting || phase == .decelerating
+                if isUser { layoutTarget = nil }
                 if follow.setInteracting(isUser) { position.scrollTo(edge: .bottom) }
             }
             .onChange(of: update) { _, _ in
@@ -79,7 +88,8 @@ private struct EdgePositionedTranscript<Content: View>: View {
             .task {
                 let mode = ProcessInfo.processInfo.environment["SAMPLE_PAGE"] ?? ""
                 guard ["history", "jump", "focus", "voice", "stay", "longJump"].contains(mode) else { return }
-                try? await Task.sleep(for: .milliseconds(600))
+                try? await Task.sleep(for: .seconds(1.2))
+                guard !Task.isCancelled else { return }
                 position.scrollTo(y: 344)
             }
             #endif

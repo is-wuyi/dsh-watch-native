@@ -45,6 +45,11 @@ struct SampleApp: App {
 /// Built in the offline simulator copy only. Measure the SwiftUI viewport,
 /// not elapsed time or an assumed row height, when validating navigation.
 enum WatchLayoutProbe {
+    static func ready(_ mode: String?) {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("chat-phase.txt")
+        try! (mode ?? "unknown").write(to: file, atomically: true, encoding: .utf8)
+    }
+
     static func recordBottom(_ y: CGFloat) {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("chat-last-line.txt")
         try! String(describing: y).write(to: path, atomically: true, encoding: .utf8)
@@ -58,7 +63,7 @@ enum WatchLayoutProbe {
     }
 
     @MainActor static func appendReply(to store: ChatStore) async {
-        try? await Task.sleep(for: .seconds(1.4))
+        try? await Task.sleep(for: .seconds(2.3))
         for line in ["回程沿着水声往下游走，", "遇到岔路向左。", "\n\n最后一座桥旁有一间小木屋，门口可以稍作休息。"] {
             guard !Task.isCancelled else { return }
             store.liveText += line
