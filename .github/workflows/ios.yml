@@ -40,6 +40,8 @@ jobs:
           test "${sdk%%.*}" -ge 26
           swiftc WatchApp/Sources/ChatScrollFollow.swift tests/ChatFollowTests.swift -o "$RUNNER_TEMP/test-follow"
           "$RUNNER_TEMP/test-follow"
+          swiftc Shared/Source/Models.swift WatchApp/Sources/WatchDesk.swift tests/WatchDeskTests.swift -o "$RUNNER_TEMP/test-desk"
+          "$RUNNER_TEMP/test-desk"
 
       - name: Install XcodeGen (prebuilt)
         run: |

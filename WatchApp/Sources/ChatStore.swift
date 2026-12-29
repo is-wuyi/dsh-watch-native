@@ -61,6 +61,8 @@ final class ChatStore: ObservableObject {
     @Published var queueCount = 0
     @Published var interactions: [DSHInteraction] = []
     @Published var presentedInteraction: DSHInteraction?
+    @Published private(set) var remoteAttention: WatchAttention?
+    @Published private(set) var runRevision = 0
     @Published var isConnecting = true
     @Published var hasOlder = false
     @Published var isLoadingOlder = false
@@ -139,6 +141,8 @@ final class ChatStore: ObservableObject {
         for event in incoming {
             switch event.type {
             case "snapshot":
+                runRevision &+= 1
+                remoteAttention = nil
                 events = event.events ?? []
                 hasOlder = event.hasMore ?? false
                 if let title = event.title, !title.isEmpty { self.title = title }
@@ -162,6 +166,7 @@ final class ChatStore: ObservableObject {
                     continue
                 }
                 events.append(event)
+                runRevision &+= 1
                 running = true
                 if queueCount > 0 { queueCount -= 1 }
                 scrollTick += 1
@@ -170,6 +175,8 @@ final class ChatStore: ObservableObject {
                     continue
                 }
                 events.append(event)
+                runRevision &+= 1
+                remoteAttention = nil
                 running = false
                 clearLive()
                 scrollTick += 1
@@ -189,7 +196,9 @@ final class ChatStore: ObservableObject {
                     scrollTick += 1
                 }
             case "session-state":
+                runRevision &+= 1
                 running = event.running ?? false
+                remoteAttention = interactions.isEmpty ? WatchAttention(event.pendingInput) : nil
                 active = event.active ?? false
                 queueCount = event.queueCount ?? 0
                 if !running { clearLive() }
@@ -213,7 +222,9 @@ final class ChatStore: ObservableObject {
     }
 
     private func handleInteractionEvent(_ event: DSHChatEvent) {
-        guard let interaction = event.interactionValue() else { return }
+        guard let interaction = event.interactionValue(),
+              interaction.sessionId == nil || interaction.sessionId == sessionId else { return }
+        remoteAttention = nil
         if !interactions.contains(where: { $0.id == interaction.id }) {
             interactions.append(interaction)
         }
@@ -230,29 +241,38 @@ final class ChatStore: ObservableObject {
         !sending && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingImages.isEmpty)
     }
 
-    func send() async -> Bool {
+    func send(mode: DSHPromptMode, choice: WatchDelivery? = nil) async -> Bool {
         guard canSend else { return false }
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let choice {
+            guard choice.applies(to: runRevision, running: running), !isConnecting, errorMessage == nil else {
+                alertMessage = "会话状态已变化，尚未发送。请检查草稿后再试。"
+                return false
+            }
+        } else if running || mode == .steer {
+            alertMessage = "任务状态已变化，请重新选择发送方式。"
+            return false
+        }
+        let revision = runRevision
+        let original = draft
+        let sentIDs = Set(pendingImages.map(\.id))
         let images = pendingImages.map { image in
             DSHOutgoingImage(name: image.name, mediaType: image.mediaType, data: image.data.base64EncodedString())
         }
-        let wasRunning = running
         sending = true
         defer { sending = false }
         do {
-            try await client.prompt(sessionId: sessionId, text: text, images: images, mode: "queue", timeZone: TimeZone.current.identifier)
-            draft = ""
-            pendingImages = []
-            if wasRunning {
-                queueCount += 1
-            } else {
-                queueCount = 0
-                running = true
+            try await client.prompt(sessionId: sessionId, text: original.trimmingCharacters(in: .whitespacesAndNewlines),
+                                    images: images, mode: mode, timeZone: TimeZone.current.identifier)
+            // Do not erase edits or late photo-picker results while awaiting the host.
+            if draft == original { draft = "" }
+            pendingImages.removeAll { sentIDs.contains($0.id) }
+            if revision == runRevision {
+                if choice == nil { queueCount = 0; running = true }
+                else if mode == .queue { queueCount += 1 }
             }
-            alertMessage = nil
             return true
         } catch {
-            alertMessage = error.localizedDescription
+            alertMessage = "草稿已保留。" + error.localizedDescription
             return false
         }
     }

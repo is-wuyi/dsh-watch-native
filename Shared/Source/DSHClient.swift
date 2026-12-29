@@ -108,6 +108,11 @@ final class DSHClient {
         try await send("GET", "/api/home")
     }
 
+    func status(sessionId: String) async throws -> DSHSessionStatus {
+        let response: DSHStatusResponse = try await send("POST", "/api/state", body: ["sessionId": sessionId], timeout: 8)
+        return response.state
+    }
+
     func open(sessionId: String, watcherId: String) async throws -> DSHOpenResponse {
         try await send("POST", "/api/open", body: ["sessionId": sessionId, "watcherId": watcherId])
     }
@@ -126,8 +131,8 @@ final class DSHClient {
         return try await send("POST", "/api/create", body: body)
     }
 
-    func prompt(sessionId: String, text: String, images: [DSHOutgoingImage], mode: String = "queue", timeZone: String? = nil) async throws {
-        var body: [String: Any] = ["sessionId": sessionId, "text": text, "mode": mode]
+    func prompt(sessionId: String, text: String, images: [DSHOutgoingImage], mode: DSHPromptMode, timeZone: String? = nil) async throws {
+        var body: [String: Any] = ["sessionId": sessionId, "text": text, "mode": mode.rawValue]
         if let timeZone, !timeZone.isEmpty { body["timeZone"] = timeZone }
         if !images.isEmpty {
             body["images"] = images.map { image -> [String: Any] in
@@ -136,7 +141,10 @@ final class DSHClient {
                 return item
             }
         }
-        let _: DSHOKResponse = try await send("POST", "/api/prompt", body: body)
+        let receipt: DSHPromptReceipt = try await send("POST", "/api/prompt", body: body)
+        guard receipt.confirmed else {
+            throw DSHClientError.server(status: 200, message: "主机未确认接收，请先查看会话再重试。")
+        }
     }
 
     func cancel(sessionId: String) async throws {

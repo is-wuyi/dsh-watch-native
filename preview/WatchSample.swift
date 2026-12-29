@@ -7,6 +7,22 @@ import Foundation
 struct SampleApp: App {
     @State private var path = ["preview"]
     @StateObject private var sample = SampleApp.makeChat()
+    @StateObject private var home = SampleApp.makeHome()
+    private let page = ProcessInfo.processInfo.environment["SAMPLE_PAGE"] ?? ""
+
+    @MainActor static func makeHome() -> WatchAppModel {
+        let model = WatchAppModel()
+        let json = #"""
+        {"workspaces":[{"id":"outdoors","title":"周末出行","sessions":[
+          {"id":"a","title":"确认徒步路线","updatedAt":32,"running":true},
+          {"id":"b","title":"整理沿途照片","updatedAt":29,"running":true},
+          {"id":"c","title":"周六的天气","updatedAt":0,"running":false,"pinned":true}
+        ]}]}
+        """#
+        model.home = try! JSONDecoder().decode(DSHHome.self, from: Data(json.utf8))
+        model.statuses = ["a": DSHSessionStatus(running: true, pendingInput: ["question"])]
+        return model
+    }
 
     @MainActor static func makeChat() -> ChatStore {
         let client = DSHClient(baseURL: URL(string: "https://example.invalid")!, token: "")
@@ -33,9 +49,20 @@ struct SampleApp: App {
 
     var body: some Scene {
         WindowGroup {
-            NavigationStack(path: $path) {
-                Text("DSH").navigationDestination(for: String.self) { _ in
-                    WatchChatSurface(store: sample)
+            if page == "desk" {
+                NavigationStack {
+                    WatchHomeView().navigationDestination(for: WatchRoute.self) { _ in EmptyView() }
+                }
+                .environmentObject(home)
+                .task { await WatchLayoutProbe.settle(page) }
+            } else if page == "finder" {
+                WatchMessageFinder(store: sample, query: "木桥") { _ in }
+                    .task { await WatchLayoutProbe.settle(page) }
+            } else {
+                NavigationStack(path: $path) {
+                    Text("DSH").navigationDestination(for: String.self) { _ in
+                        WatchChatSurface(store: sample)
+                    }
                 }
             }
         }
@@ -45,6 +72,11 @@ struct SampleApp: App {
 /// Built in the offline simulator copy only. Measure the SwiftUI viewport,
 /// not elapsed time or an assumed row height, when validating navigation.
 enum WatchLayoutProbe {
+    static func settle(_ mode: String) async {
+        try? await Task.sleep(for: .seconds(1.2))
+        if !Task.isCancelled { ready(mode) }
+    }
+
     static func ready(_ mode: String?) {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("chat-phase.txt")
         try! (mode ?? "unknown").write(to: file, atomically: true, encoding: .utf8)

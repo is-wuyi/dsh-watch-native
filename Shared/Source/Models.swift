@@ -153,6 +153,7 @@ struct DSHChatEvent: Decodable {
     let running: Bool?
     let active: Bool?
     let queueCount: Int?
+    let pendingInput: [String]?
     let attemptId: String?
     let text: String?
     let reasoning: String?
@@ -229,6 +230,25 @@ struct DSHCreateResponse: Decodable {
 
 struct DSHOKResponse: Decodable { let ok: Bool? }
 
+enum DSHPromptMode: String { case queue, steer }
+
+struct DSHPromptReceipt: Decodable {
+    let ok: Bool?
+    let accepted: Bool?
+
+    var confirmed: Bool { ok != false && accepted == true }
+}
+
+/// A passive state lookup is not a subscription. Do not decode queued message bodies.
+struct DSHSessionStatus: Decodable {
+    let running: Bool
+    let pendingInput: [String]?
+}
+
+struct DSHStatusResponse: Decodable {
+    let state: DSHSessionStatus
+}
+
 struct DSHAttachmentResponse: Decodable {
     let ok: Bool?
     let attachment: DSHAttachment?
@@ -291,6 +311,7 @@ struct DSHModelsResponse: Decodable {
 }
 
 struct DSHSearchItem: Decodable, Hashable {
+    let snippet: String?
     let id: String?
     let title: String?
     let sessionId: String?

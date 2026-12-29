@@ -13,6 +13,8 @@ final class WatchAppModel: ObservableObject {
     @Published var phase: Phase = .booting
     @Published var home: DSHHome?
     @Published var isLoadingHome = false
+    @Published var statuses: [String: DSHSessionStatus] = [:]
+    @Published private(set) var homeRevision = 0
     @Published var message: String?
     @Published var loginError: String?
     @Published var isLoggingIn = false
@@ -37,7 +39,9 @@ final class WatchAppModel: ObservableObject {
         sync.onLoggedOut = { [weak self] in
             Task { @MainActor in self?.signOut() }
         }
+        #if !WATCH_LAYOUT_SAMPLE
         sync.activate()
+        #endif
     }
 
     var workspaces: [DSHWorkspace] { home?.workspaces ?? [] }
@@ -83,6 +87,9 @@ final class WatchAppModel: ObservableObject {
         DSHAuthStore.save(serverURL: normalized, token: token)
         self.serverURL = normalized
         self.token = token
+        home = nil
+        statuses = [:]
+        isLoadingHome = false
         self.client = DSHClient(baseURL: normalized, token: token)
         self.phase = .ready
         self.path = []
@@ -94,16 +101,43 @@ final class WatchAppModel: ObservableObject {
     func loadHome() async {
         guard let client, !isLoadingHome else { return }
         isLoadingHome = true
-        defer { isLoadingHome = false }
+        defer { if client === self.client { isLoadingHome = false } }
         do {
-            home = try await client.home()
+            let next = try await client.home()
+            guard client === self.client, !Task.isCancelled else { return }
+            home = next
+            statuses = [:]
+            homeRevision += 1
             message = nil
+        } catch is CancellationError {
+            return
         } catch DSHClientError.unauthorized {
+            guard client === self.client else { return }
             signOut()
             message = "登录已失效，请重新登录"
         } catch {
-            message = error.localizedDescription
+            if client === self.client { message = error.localizedDescription }
         }
+    }
+
+    /// The home view owns cancellation. At most two passive reads run concurrently;
+    /// failed reads keep the normal session status instead of reporting a fake inbox.
+    func checkActiveSessions() async {
+        guard let client, let home else { return }
+        let revision = homeRevision
+        let ids = WatchDesk.candidates(home)
+        var next: [String: DSHSessionStatus] = [:]
+        for first in stride(from: 0, to: ids.count, by: 2) {
+            guard !Task.isCancelled else { return }
+            await withTaskGroup(of: (String, DSHSessionStatus?).self) { group in
+                for id in ids[first...].prefix(2) {
+                    group.addTask { (id, try? await client.status(sessionId: id)) }
+                }
+                for await (id, status) in group { next[id] = status }
+            }
+            guard !Task.isCancelled, client === self.client, homeRevision == revision else { return }
+        }
+        if !ids.isEmpty { statuses = next }
     }
 
     func createSession(in workspace: DSHWorkspace?) async -> WatchRoute? {
@@ -136,6 +170,8 @@ final class WatchAppModel: ObservableObject {
         token = nil
         serverURL = nil
         client = nil
+        statuses = [:]
+        isLoadingHome = false
         home = nil
         path = []
         phase = .signedOut

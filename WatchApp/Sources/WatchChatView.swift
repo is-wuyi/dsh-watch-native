@@ -28,6 +28,9 @@ struct WatchChatSurface: View {
     @State private var showTeams = false
     @State private var showVoiceInput = false
     @State private var showDraft = false
+    @State private var showFinder = false
+    @State private var showInbox = false
+    @State private var delivery: WatchDelivery?
     @State private var readerMode = false
     @State private var follow = ChatFollowState()
     @State private var jump = 0
@@ -61,6 +64,11 @@ struct WatchChatSurface: View {
             readerMode = mode == "focus"
             showVoiceInput = mode == "voice"
             if mode == "draft" { store.draft = "还有其他路线吗？" }
+            if mode == "delivery" {
+                store.draft = "改成日出出发"
+                try? await Task.sleep(for: .seconds(1.1))
+                delivery = WatchDelivery(id: store.runRevision)
+            }
             if mode == "snapshot" {
                 let initial = store.events
                 store.events = []
@@ -97,7 +105,9 @@ struct WatchChatSurface: View {
         }
         .confirmationDialog(store.title, isPresented: $showActions, titleVisibility: .visible) {
             if !store.interactions.isEmpty {
-                Button("处理待办 (\(store.interactions.count))") { store.presentedInteraction = store.interactions.first }
+                Button("处理待办 (\(store.interactions.count))") { openInbox() }
+            } else if let hint = store.remoteAttention {
+                Button("\(hint.label) · 原设备") { explainRemote() }
             }
             if store.running {
                 Button("停止生成", role: .destructive) { Task { await store.cancelResponse() } }
@@ -113,6 +123,7 @@ struct WatchChatSurface: View {
                 Button("语音输入") { readerMode = false; showVoiceInput = true }
                     .disabled(store.sending)
             }
+            Button("查找与引用") { showFinder = true }
             Button("智能体团队") { showTeams = true }
             Button("切换模型") { store.showModelPicker = true }
             Button("重命名") { showRename = true }
@@ -120,6 +131,26 @@ struct WatchChatSurface: View {
             Button("取消", role: .cancel) { }
         } message: {
             Text(store.errorMessage ?? status ?? "会话操作")
+        }
+        .sheet(item: $delivery) { choice in
+            WatchDeliveryPicker { mode in
+                delivery = nil
+                submit(mode, choice: choice)
+            }
+        }
+        .sheet(isPresented: $showFinder) {
+            WatchMessageFinder(store: store) { text in
+                if !store.draft.isEmpty { store.draft += "\n" }
+                store.draft += text
+                readerMode = false
+                showFinder = false
+            }
+        }
+        .confirmationDialog("选择待办", isPresented: $showInbox, titleVisibility: .visible) {
+            ForEach(store.interactions) { task in
+                Button(task.inboxTitle) { store.presentedInteraction = task }
+            }
+            Button("稍后", role: .cancel) { }
         }
         .sheet(isPresented: $showDraft) {
             WatchDraftEditor(store: store)
@@ -161,18 +192,32 @@ struct WatchChatSurface: View {
         }
     }
 
+    private func openInbox() {
+        if store.interactions.count > 1 { showInbox = true }
+        else { store.presentedInteraction = store.interactions.first }
+    }
+
+    private func explainRemote() {
+        store.alertMessage = "该请求已发往其他客户端，请在收到请求的设备上处理。手表可处理本页新收到的待办。"
+    }
+
+    private func submit(_ mode: DSHPromptMode, choice: WatchDelivery? = nil) {
+        Task { if await store.send(mode: mode, choice: choice) { jump += 1 } }
+    }
+
     private var status: String? {
         if !store.interactions.isEmpty { return store.interactions.contains(where: \.isApproval) ? "待审批" : "待回答" }
         if store.errorMessage != nil { return "连接异常" }
         if store.isConnecting { return "连接中" }
         if store.stopping { return "停止中" }
+        if let hint = store.remoteAttention { return hint.label }
         guard store.running else { return nil }
         let phase = store.liveText.isEmpty ? "思考中" : "回复中"
         return store.queueCount > 0 ? "\(phase)·\(store.queueCount)" : phase
     }
 
     private var indicator: Color? {
-        if !store.interactions.isEmpty { return .orange }
+        if !store.interactions.isEmpty || store.remoteAttention != nil { return .orange }
         if store.errorMessage != nil { return .red }
         if store.isConnecting || store.stopping { return .secondary }
         guard store.running else { return nil }
@@ -231,10 +276,11 @@ struct WatchChatSurface: View {
             HStack(spacing: 0) {
                 if !follow.follows {
                     jumpButton
-                } else if let pending = store.interactions.first {
-                    ChatGlassIcon(symbol: "hand.raised.fill", label: "处理待办", tint: .orange.opacity(0.4)) {
-                        store.presentedInteraction = pending
-                    }
+                } else if !store.interactions.isEmpty {
+                    ChatGlassIcon(symbol: "hand.raised.fill", label: "处理待办", tint: .orange.opacity(0.4),
+                                  badge: store.interactions.count > 1 ? store.interactions.count : 0) { openInbox() }
+                } else if store.remoteAttention != nil {
+                    ChatGlassIcon(symbol: "info.circle", label: "原设备待办说明", tint: .orange.opacity(0.4)) { explainRemote() }
                 } else {
                     ChatGlassIcon(symbol: "photo", label: store.pendingImages.isEmpty ? "添加图片" : "管理图片",
                                   badge: store.pendingImages.count) {
@@ -244,9 +290,11 @@ struct WatchChatSurface: View {
                 }
                 compose.disabled(store.sending)
                 if store.canSend || store.sending {
-                    ChatGlassIcon(symbol: store.sending ? "hourglass" : "arrow.up", label: "发送",
+                    ChatGlassIcon(symbol: store.sending ? "hourglass" : "arrow.up",
+                                  label: store.running ? "选择发送方式" : "发送",
                                   tint: .blue.opacity(0.65)) {
-                        Task { if await store.send() { jump += 1 } }
+                        if store.running { delivery = WatchDelivery(id: store.runRevision) }
+                        else { submit(.queue) }
                     }
                     .disabled(store.sending)
                 } else {

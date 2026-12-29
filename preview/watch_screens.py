@@ -39,7 +39,9 @@ probe = Path(sim("get_app_container", watch, bundle, "data")) / "tmp/chat-viewpo
 bottom = probe.with_name("chat-last-line.txt")
 phase = probe.with_name("chat-phase.txt")
 measured = {}
-for mode in ("history", "tail", "focus", "voice", "jump", "stay", "stream", "draft", "long", "longJump", "snapshot"):
+modes = ("history", "tail", "focus", "voice", "jump", "stay", "stream", "draft", "long", "longJump", "snapshot",
+         "desk", "delivery", "finder")
+for mode in modes:
     probe.unlink(missing_ok=True)
     bottom.unlink(missing_ok=True)
     phase.unlink(missing_ok=True)
@@ -60,6 +62,8 @@ for mode in ("history", "tail", "focus", "voice", "jump", "stay", "stream", "dra
             measured[mode]["lastLine"] = float(bottom.read_text())
         print(mode, measured[mode], flush=True)
 sim("shutdown", watch)
+for mode in modes:
+    assert (out / (mode + ".png")).stat().st_size > 9000, mode
 (out / "viewports.json").write_text(json.dumps(measured, indent=2))
 for mode in ("tail", "jump", "stream", "draft", "long", "longJump", "snapshot"):
     v = measured[mode]

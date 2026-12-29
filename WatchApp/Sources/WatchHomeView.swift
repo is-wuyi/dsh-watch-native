@@ -2,123 +2,88 @@ import SwiftUI
 
 struct WatchHomeView: View {
     @EnvironmentObject private var app: WatchAppModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var searchText = ""
 
-    private var filteredSections: [(workspace: DSHWorkspace, sessions: [DSHSession])] {
-        guard let home = app.home else { return [] }
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        var sections: [(DSHWorkspace, [DSHSession])] = home.workspaces.compactMap { workspace in
-            let sessions = workspace.sessions
-                .filter { query.isEmpty || $0.effectiveTitle.lowercased().contains(query) }
-                .sorted { lhs, rhs in
-                    if (lhs.pinned ?? false) != (rhs.pinned ?? false) { return lhs.pinned ?? false }
-                    return lhs.updatedAt > rhs.updatedAt
-                }
-            return sessions.isEmpty ? nil : (workspace, sessions)
-        }
-        let ungrouped = (home.ungrouped ?? [])
-            .filter { query.isEmpty || $0.effectiveTitle.lowercased().contains(query) }
-            .sorted { $0.updatedAt > $1.updatedAt }
-        if !ungrouped.isEmpty {
-            sections.append((DSHWorkspace(id: "__ungrouped", title: "未分组", path: nil, sessions: []), ungrouped))
-        }
-        return sections
-    }
-
     var body: some View {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let desk = WatchDesk(home: app.home, states: app.statuses, query: query)
         List {
             if let message = app.message {
+                Section { Text(message).font(.caption2).foregroundStyle(.orange) }
+            }
+            if !query.isEmpty {
+                WatchBodySearch(query: query, desk: desk).id(query)
+            }
+            if app.home != nil, desk.groups.isEmpty {
+                Text(query.isEmpty ? "还没有会话，点右上角新建" : "没有匹配的标题或工作区")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(desk.groups) { group in
                 Section {
-                    Text(message)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    ForEach(group.items) { item in
+                        NavigationLink(value: WatchRoute(sessionId: item.id, title: item.session.effectiveTitle)) {
+                            WatchSessionRow(item: item, showWorkspace: group.isPriority)
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text(group.title).lineLimit(1)
+                        Spacer(minLength: 3)
+                        Text(String(group.items.count)).monospacedDigit()
+                    }
+                    .foregroundStyle(group.id == "pending" ? Color.orange : Color.secondary)
                 }
             }
-            if app.home != nil, filteredSections.isEmpty {
-                Section {
-                    VStack(spacing: 8) {
-                        Image(systemName: searchText.isEmpty ? "bubble.left.and.bubble.right" : "magnifyingglass")
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                        Text(searchText.isEmpty ? "还没有会话" : "没有匹配的会话")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                }
-            } else {
-                ForEach(filteredSections, id: \.workspace.id) { section in
-                    Section {
-                        ForEach(section.sessions) { session in
-                            NavigationLink(value: WatchRoute(sessionId: session.id, title: session.effectiveTitle)) {
-                                WatchSessionRow(session: session)
-                            }
-                        }
-                    } header: {
-                        Text(section.workspace.title.isEmpty ? "未命名工作区" : section.workspace.title)
-                            .lineLimit(1)
-                    }
+            if query.isEmpty {
+                Button { app.showSettings = true } label: {
+                    Label("设置", systemImage: "gearshape")
                 }
             }
         }
         .navigationTitle("DSH")
-        .searchable(text: $searchText, prompt: "搜索会话")
+        .searchable(text: $searchText, prompt: "标题或工作区")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                HStack(spacing: 8) {
-                    Button {
-                        app.showNewSession = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    Button {
-                        app.showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                }
+                Button { app.showNewSession = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("新建会话")
             }
         }
         .refreshable { await app.loadHome() }
-        .overlay {
-            if app.home == nil && app.isLoadingHome {
-                ProgressView()
-            }
+        .overlay { if app.home == nil && app.isLoadingHome { ProgressView() } }
+        .task { if app.home == nil { await app.loadHome() } }
+        .task(id: app.homeRevision) { await app.checkActiveSessions() }
+        .onChange(of: scenePhase) { old, phase in
+            if old != .active, phase == .active, app.path.isEmpty { Task { await app.loadHome() } }
         }
-        .task {
-            if app.home == nil { await app.loadHome() }
-        }
-        .sheet(isPresented: $app.showNewSession) {
-            WatchNewSessionView()
-        }
-        .sheet(isPresented: $app.showSettings) {
-            WatchSettingsView()
-        }
+        .sheet(isPresented: $app.showNewSession) { WatchNewSessionView() }
+        .sheet(isPresented: $app.showSettings) { WatchSettingsView() }
     }
 }
 
 struct WatchSessionRow: View {
-    let session: DSHSession
+    let item: WatchSessionEntry
+    let showWorkspace: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(session.running ? Color.green : Color.secondary.opacity(0.35))
-                .frame(width: 7, height: 7)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(session.effectiveTitle)
-                    .font(.footnote.weight(.medium))
-                    .lineLimit(2)
-                Text(session.running ? "回复中" : WatchDateFormat.relative(session.updatedAt))
-                    .font(.caption2)
-                    .foregroundStyle(session.running ? .green : .secondary)
-                    .lineLimit(1)
+        let session = item.session
+        HStack(spacing: 7) {
+            if let attention = item.attention {
+                Image(systemName: attention == .approval ? "hand.raised.fill" : "questionmark.bubble.fill")
+                    .font(.footnote).foregroundStyle(.orange)
+            } else if item.running {
+                Image(systemName: "waveform").font(.footnote).foregroundStyle(.mint)
+            } else if session.pinned == true {
+                Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary)
             }
-            if session.pinned ?? false {
-                Image(systemName: "pin.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.effectiveTitle).font(.footnote.weight(.medium)).lineLimit(2)
+                HStack(spacing: 4) {
+                    if let attention = item.attention { Text(attention.label).foregroundStyle(.orange) }
+                    Text(showWorkspace ? item.workspace : WatchDateFormat.relative(session.updatedAt))
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption2).lineLimit(1)
             }
         }
         .padding(.vertical, 2)
@@ -192,7 +157,7 @@ struct WatchSettingsView: View {
                 }
             }
             Section {
-                LabeledContent("版本", value: "0.1.0")
+                LabeledContent("版本", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
             }
         }
         .navigationTitle("设置")
