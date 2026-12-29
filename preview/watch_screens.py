@@ -38,9 +38,11 @@ bundle = "com.wuyi.dshwatch.watchkitapp"
 probe = Path(sim("get_app_container", watch, bundle, "data")) / "tmp/chat-viewport.json"
 bottom = probe.with_name("chat-last-line.txt")
 phase = probe.with_name("chat-phase.txt")
+delivery = probe.with_name("chat-delivery.txt")
+delivery.unlink(missing_ok=True)
 measured = {}
 modes = ("history", "tail", "focus", "voice", "jump", "stay", "stream", "draft", "long", "longJump", "snapshot",
-         "desk", "delivery", "finder")
+         "desk", "delivery", "finder", "picker")
 for mode in modes:
     probe.unlink(missing_ok=True)
     bottom.unlink(missing_ok=True)
@@ -54,6 +56,9 @@ for mode in modes:
         if time.monotonic() > deadline:
             raise TimeoutError("Sample did not complete: " + mode)
         time.sleep(0.25)
+    if mode == "delivery":
+        assert delivery.read_text() == "passed"
+        print("Watch delivery: native queue/steer, stale selection and draft preservation passed", flush=True)
     time.sleep(0.8)
     sim("io", watch, "screenshot", str(out / (mode + ".png")))
     if probe.exists():

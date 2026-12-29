@@ -31,6 +31,13 @@ struct WatchDeskTests {
         precondition(local.groups.flatMap(\.items).map(\.id) == ["1"])
         precondition(WatchDesk(home: home, states: [:], query: "旅行").groups.flatMap(\.items).count == 4)
         let result: DSHSearchResponse = decode(#"{"items":[{"sessionId":"3","snippet":"票价"},{"sessionId":"3"},{"sessionId":"archived"}]}"#)
+        let pinned = WatchDesk(home: home, states: [:], query: "", scope: .pinned)
+        precondition(pinned.groups.flatMap(\.items).map(\.id) == ["4"])
+        precondition(pinned.matches(result.items ?? []).isEmpty)
+        let folder = WatchDesk(home: home, states: [:], query: "", scope: .workspace("a"))
+        precondition(folder.byID.count == 4 && folder.byID["5"] == nil)
+        let active = WatchDesk(home: home, states: ["5":done.state], query: "", scope: .running)
+        precondition(active.byID.count == 2 && active.byID["5"] == nil)
         let hits = local.matches(result.items ?? [])
         precondition(hits.count == 1 && hits.first?.snippet == "票价" && hits.first?.id == "3")
         let events: [DSHChatEvent] = decode(#"""

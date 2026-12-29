@@ -49,7 +49,7 @@ struct WatchBodySearch: View {
                 guard !Task.isCancelled, client === app.client, ticket == request else { return }
                 response = nil
                 let disabled = error.localizedDescription.localizedCaseInsensitiveContains("disabled")
-                self.error = (disabled ? "主机未开启全文搜索。" : "正文搜索暂不可用。") + "也可进入会话，点「…」查找消息。"
+                self.error = (disabled ? "主机未开启全文搜索。" : "正文搜索暂不可用。") + "可进会话点「… → 查找与引用」。"
             }
         }
     }

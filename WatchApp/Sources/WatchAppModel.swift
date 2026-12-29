@@ -20,7 +20,6 @@ final class WatchAppModel: ObservableObject {
     @Published var isLoggingIn = false
     @Published var path: [WatchRoute] = []
     @Published var showNewSession = false
-    @Published var showSettings = false
     @Published var syncMessage = ""
 
     private(set) var client: DSHClient?
@@ -144,18 +143,22 @@ final class WatchAppModel: ObservableObject {
         guard let client else { return nil }
         do {
             let response = try await client.createSession(workspaceId: workspace?.id)
+            guard client === self.client else { return nil }
             guard let sessionId = response.sessionId, !sessionId.isEmpty else {
                 message = "新会话创建失败"
                 return nil
             }
             await loadHome()
+            guard client === self.client else { return nil }
             let route = WatchRoute(sessionId: sessionId, title: "新会话")
             path.append(route)
             return route
         } catch DSHClientError.unauthorized {
+            guard client === self.client else { return nil }
             signOut()
             message = "登录已失效，请重新登录"
         } catch {
+            guard client === self.client else { return nil }
             message = error.localizedDescription
         }
         return nil

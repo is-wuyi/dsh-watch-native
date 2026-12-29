@@ -263,6 +263,7 @@ final class ChatStore: ObservableObject {
         do {
             try await client.prompt(sessionId: sessionId, text: original.trimmingCharacters(in: .whitespacesAndNewlines),
                                     images: images, mode: mode, timeZone: TimeZone.current.identifier)
+            alertMessage = nil
             // Do not erase edits or late photo-picker results while awaiting the host.
             if draft == original { draft = "" }
             pendingImages.removeAll { sentIDs.contains($0.id) }

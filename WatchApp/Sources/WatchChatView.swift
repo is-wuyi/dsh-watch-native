@@ -65,6 +65,7 @@ struct WatchChatSurface: View {
             showVoiceInput = mode == "voice"
             if mode == "draft" { store.draft = "还有其他路线吗？" }
             if mode == "delivery" {
+                await WatchLayoutProbe.checkDelivery()
                 store.draft = "改成日出出发"
                 try? await Task.sleep(for: .seconds(1.1))
                 delivery = WatchDelivery(id: store.runRevision)
@@ -123,7 +124,7 @@ struct WatchChatSurface: View {
                 Button("语音输入") { readerMode = false; showVoiceInput = true }
                     .disabled(store.sending)
             }
-            Button("查找与引用") { showFinder = true }
+            Button("查找与引用") { showFinder = true }.disabled(store.sending)
             Button("智能体团队") { showTeams = true }
             Button("切换模型") { store.showModelPicker = true }
             Button("重命名") { showRename = true }

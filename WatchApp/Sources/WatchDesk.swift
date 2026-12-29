@@ -29,6 +29,32 @@ struct WatchSessionGroup: Identifiable {
     var isPriority: Bool { id == "pending" || id == "running" }
 }
 
+enum WatchScope: Hashable {
+    case all, pinned, running, ungrouped, workspace(String)
+
+    func title(in home: DSHHome?) -> String {
+        switch self {
+        case .all: return "DSH"
+        case .pinned: return "已置顶"
+        case .running: return "活动中"
+        case .ungrouped: return "未分组"
+        case .workspace(let id):
+            let name = home?.workspaces.first { $0.id == id }?.title ?? ""
+            return name.isEmpty ? "工作区" : name
+        }
+    }
+
+    func includes(_ item: WatchSessionEntry, sectionID: String) -> Bool {
+        switch self {
+        case .all: return true
+        case .pinned: return item.session.pinned == true
+        case .running: return item.running || item.attention != nil
+        case .ungrouped: return sectionID == "other"
+        case .workspace(let id): return sectionID == "folder/" + id
+        }
+    }
+}
+
 struct WatchDesk {
     let groups: [WatchSessionGroup]
     let byID: [String: WatchSessionEntry]
@@ -41,7 +67,7 @@ struct WatchDesk {
             .sorted { $0.updatedAt > $1.updatedAt }.prefix(6).map(\.id)
     }
 
-    init(home: DSHHome?, states: [String: DSHSessionStatus], query: String) {
+    init(home: DSHHome?, states: [String: DSHSessionStatus], query: String, scope: WatchScope = .all) {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var rows: [WatchSessionGroup] = []
         var known: [String: WatchSessionEntry] = [:]
@@ -54,6 +80,7 @@ struct WatchDesk {
                 let status = states[session.id]
                 let entry = WatchSessionEntry(session: session, workspace: title,
                     running: status?.running ?? session.running, attention: WatchAttention(status?.pendingInput))
+                guard scope.includes(entry, sectionID: id) else { continue }
                 known[entry.id] = entry
                 guard term.isEmpty || title.localizedCaseInsensitiveContains(term)
                     || session.effectiveTitle.localizedCaseInsensitiveContains(term) else { continue }

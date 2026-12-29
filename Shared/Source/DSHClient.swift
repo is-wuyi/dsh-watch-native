@@ -78,6 +78,10 @@ final class DSHClient {
 
     private static let sharedSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
+        #if WATCH_LAYOUT_SAMPLE
+        // The standalone sample has no network access, even when testing prompt receipts.
+        configuration.protocolClasses = [WatchSampleProtocol.self]
+        #endif
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 3600
         configuration.httpShouldSetCookies = false

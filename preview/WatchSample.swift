@@ -49,7 +49,7 @@ struct SampleApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if page == "desk" {
+            if page == "desk" || page == "picker" {
                 NavigationStack {
                     WatchHomeView().navigationDestination(for: WatchRoute.self) { _ in EmptyView() }
                 }
@@ -72,6 +72,27 @@ struct SampleApp: App {
 /// Built in the offline simulator copy only. Measure the SwiftUI viewport,
 /// not elapsed time or an assumed row height, when validating navigation.
 enum WatchLayoutProbe {
+    @MainActor static func checkDelivery() async {
+        let client = DSHClient(baseURL: URL(string: "https://example.invalid")!, token: "")
+        let store = ChatStore(client: client, sessionId: "delivery", title: "fixture")
+        store.running = true
+        store.isConnecting = false
+        store.draft = "steer"
+        let current = WatchDelivery(id: store.runRevision)
+        let stale = await store.send(mode: .steer, choice: WatchDelivery(id: current.id + 1))
+        precondition(!stale && store.draft == "steer")
+        let steered = await store.send(mode: .steer, choice: current)
+        precondition(steered && store.draft.isEmpty && store.queueCount == 0)
+        store.draft = "reject"
+        store.pendingImages = [WatchPendingImage(data: Data([1, 2, 3]), mediaType: "image/png", name: nil)]
+        let rejected = await store.send(mode: .queue, choice: current)
+        precondition(!rejected && store.draft == "reject" && store.pendingImages.count == 1 && !store.sending)
+        store.draft = "queue"
+        let queued = await store.send(mode: .queue, choice: current)
+        precondition(queued && store.draft.isEmpty && store.pendingImages.isEmpty && store.queueCount == 1)
+        try! Data("passed".utf8).write(to: FileManager.default.temporaryDirectory.appendingPathComponent("chat-delivery.txt"))
+    }
+
     static func settle(_ mode: String) async {
         try? await Task.sleep(for: .seconds(1.2))
         if !Task.isCancelled { ready(mode) }
@@ -103,4 +124,36 @@ enum WatchLayoutProbe {
             try? await Task.sleep(for: .milliseconds(250))
         }
     }
+}
+
+/// Simulator-only URL loader. Assert the outgoing payload before returning a local fixture.
+final class WatchSampleProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let url = request.url!
+        precondition(url.host == "example.invalid" && url.path == "/api/prompt" && request.httpMethod == "POST")
+        var data = request.httpBody ?? Data()
+        if data.isEmpty, let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var chunk = [UInt8](repeating: 0, count: 512)
+            while true {
+                let n = stream.read(&chunk, maxLength: 512)
+                if n <= 0 { break }
+                data.append(contentsOf: chunk.prefix(n))
+            }
+        }
+        let body = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+        let text = body["text"] as! String
+        precondition(body["sessionId"] as? String == "delivery")
+        precondition(body["mode"] as? String == (text == "steer" ? "steer" : "queue"))
+        if text != "steer" { precondition((body["images"] as? [[String: String]])?.first?["data"] == "AQID") }
+        let receipt = try! JSONSerialization.data(withJSONObject: ["ok": true, "accepted": text != "reject"])
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: receipt)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }
