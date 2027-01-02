@@ -38,6 +38,7 @@ bundle = "com.wuyi.dshwatch.watchkitapp"
 probe = Path(sim("get_app_container", watch, bundle, "data")) / "tmp/chat-viewport.json"
 bottom = probe.with_name("chat-last-line.txt")
 phase = probe.with_name("chat-phase.txt")
+stage = probe.with_name("chat-stage.txt")
 delivery = probe.with_name("chat-delivery.txt")
 delivery.unlink(missing_ok=True)
 measured = {}
@@ -54,7 +55,8 @@ for mode in modes:
     deadline = time.monotonic() + 30
     while not phase.exists() or phase.read_text() != mode:
         if time.monotonic() > deadline:
-            raise TimeoutError("Sample did not complete: " + mode)
+            last = stage.read_text() if mode == "delivery" and stage.exists() else "no stage"
+            raise TimeoutError(f"Sample did not complete: {mode} ({last})")
         time.sleep(0.25)
     if mode == "delivery":
         assert delivery.read_text() == "passed"

@@ -84,7 +84,7 @@ struct WatchChatSurface: View {
                 await WatchLayoutProbe.appendReply(to: store)
             }
             try? await Task.sleep(for: .milliseconds(900))
-            if !Task.isCancelled { WatchLayoutProbe.ready(mode) }
+            if !Task.isCancelled && mode != "delivery" { WatchLayoutProbe.ready(mode) }
         }
         #endif
         .environmentObject(store)
@@ -138,6 +138,12 @@ struct WatchChatSurface: View {
                 delivery = nil
                 submit(mode, choice: choice)
             }
+            #if WATCH_LAYOUT_SAMPLE
+            .task {
+                WatchLayoutProbe.stage("picker-visible")
+                await WatchLayoutProbe.settle("delivery")
+            }
+            #endif
         }
         .sheet(isPresented: $showFinder) {
             WatchMessageFinder(store: store) { text in

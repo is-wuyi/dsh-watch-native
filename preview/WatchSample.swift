@@ -72,7 +72,13 @@ struct SampleApp: App {
 /// Built in the offline simulator copy only. Measure the SwiftUI viewport,
 /// not elapsed time or an assumed row height, when validating navigation.
 enum WatchLayoutProbe {
+    static func stage(_ value: String) {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("chat-stage.txt")
+        try! value.write(to: path, atomically: true, encoding: .utf8)
+    }
+
     @MainActor static func checkDelivery() async {
+        stage("checking-delivery")
         let client = DSHClient(baseURL: URL(string: "https://example.invalid")!, token: "")
         let store = ChatStore(client: client, sessionId: "delivery", title: "fixture")
         store.running = true
@@ -90,6 +96,7 @@ enum WatchLayoutProbe {
         store.draft = "queue"
         let queued = await store.send(mode: .queue, choice: current)
         precondition(queued && store.draft.isEmpty && store.pendingImages.isEmpty && store.queueCount == 1)
+        stage("delivery-verified")
         try! Data("passed".utf8).write(to: FileManager.default.temporaryDirectory.appendingPathComponent("chat-delivery.txt"))
     }
 
@@ -126,34 +133,20 @@ enum WatchLayoutProbe {
     }
 }
 
-/// Simulator-only URL loader. Assert the outgoing payload before returning a local fixture.
-final class WatchSampleProtocol: URLProtocol {
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        let url = request.url!
-        precondition(url.host == "example.invalid" && url.path == "/api/prompt" && request.httpMethod == "POST")
-        var data = request.httpBody ?? Data()
-        if data.isEmpty, let stream = request.httpBodyStream {
-            stream.open()
-            defer { stream.close() }
-            var chunk = [UInt8](repeating: 0, count: 512)
-            while true {
-                let n = stream.read(&chunk, maxLength: 512)
-                if n <= 0 { break }
-                data.append(contentsOf: chunk.prefix(n))
-            }
-        }
-        let body = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
-        let text = body["text"] as! String
+/// Offline test transport at the URLSession boundary. No requests leave the sample.
+enum WatchSampleTransport {
+    static func reply(to request: URLRequest) throws -> (Data, URLResponse) {
+        guard let url = request.url, url.host == "example.invalid",
+              url.path == "/api/prompt", request.httpMethod == "POST",
+              let data = request.httpBody,
+              let body = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let text = body["text"] as? String else { throw URLError(.badURL) }
+        WatchLayoutProbe.stage("request-" + text)
         precondition(body["sessionId"] as? String == "delivery")
         precondition(body["mode"] as? String == (text == "steer" ? "steer" : "queue"))
         if text != "steer" { precondition((body["images"] as? [[String: String]])?.first?["data"] == "AQID") }
-        let receipt = try! JSONSerialization.data(withJSONObject: ["ok": true, "accepted": text != "reject"])
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: receipt)
-        client?.urlProtocolDidFinishLoading(self)
+        let receipt = try JSONSerialization.data(withJSONObject: ["ok": true, "accepted": text != "reject"])
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+        return (receipt, response)
     }
-    override func stopLoading() {}
 }

@@ -78,10 +78,6 @@ final class DSHClient {
 
     private static let sharedSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
-        #if WATCH_LAYOUT_SAMPLE
-        // The standalone sample has no network access, even when testing prompt receipts.
-        configuration.protocolClasses = [WatchSampleProtocol.self]
-        #endif
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 3600
         configuration.httpShouldSetCookies = false
@@ -423,7 +419,13 @@ final class DSHClient {
         let data: Data
         let response: URLResponse
         do {
+            #if WATCH_LAYOUT_SAMPLE
+            // Exercise the same request and response codecs without a network
+            // round trip or a URLProtocol upload stream in the simulator.
+            (data, response) = try WatchSampleTransport.reply(to: request)
+            #else
             (data, response) = try await Self.sharedSession.data(for: request)
+            #endif
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as URLError where error.code == .cancelled {
