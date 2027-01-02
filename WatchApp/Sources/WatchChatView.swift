@@ -4,6 +4,7 @@ import WatchKit
 
 struct WatchChatView: View {
     @StateObject private var store: ChatStore
+    @EnvironmentObject private var app: WatchAppModel
 
     init(route: WatchRoute, client: DSHClient) {
         _store = StateObject(wrappedValue: ChatStore(client: client, sessionId: route.sessionId, title: route.title))
@@ -11,8 +12,7 @@ struct WatchChatView: View {
 
     var body: some View {
         WatchChatSurface(store: store)
-            .task { store.start() }
-            .onDisappear { store.stopPolling() }
+            .onAppear { app.attach(store) }
     }
 }
 
@@ -20,6 +20,11 @@ struct WatchChatView: View {
 /// scroll surface as the composer. Status never inserts a new layout row.
 struct WatchChatSurface: View {
     @ObservedObject var store: ChatStore
+    @EnvironmentObject private var app: WatchAppModel
+    @State private var showWork = false
+    @State private var forkSequence: Int?
+    @State private var showNotices = false
+    @State private var openAfterSheet: WatchRoute?
     @Environment(\.dismiss) private var dismiss
     @State private var showActions = false
     @State private var showRename = false
@@ -114,6 +119,9 @@ struct WatchChatSurface: View {
                 Button("停止生成", role: .destructive) { Task { await store.cancelResponse() } }
                     .disabled(store.stopping)
             }
+            Button("任务与目标") { forkSequence = nil; showWork = true }
+            Button("查找与引用") { showFinder = true }.disabled(store.sending)
+            Button(app.notices.unreadCount > 0 ? "提醒（\(app.notices.unreadCount)）" : "提醒中心") { showNotices = true }
             if !showVoiceInput {
                 Button(readerMode ? "显示输入栏" : "纯阅读") {
                     readerMode.toggle()
@@ -124,7 +132,6 @@ struct WatchChatSurface: View {
                 Button("语音输入") { readerMode = false; showVoiceInput = true }
                     .disabled(store.sending)
             }
-            Button("查找与引用") { showFinder = true }.disabled(store.sending)
             Button("智能体团队") { showTeams = true }
             Button("切换模型") { store.showModelPicker = true }
             Button("重命名") { showRename = true }
@@ -145,12 +152,43 @@ struct WatchChatSurface: View {
             }
             #endif
         }
+        .sheet(isPresented: $showWork, onDismiss: { forkSequence = nil; openSelectedRoute() }) {
+            WatchWorkPanel(store: store, forkAt: forkSequence) { child in
+                openAfterSheet = child
+                showWork = false
+            }
+        }
+        .sheet(isPresented: $showNotices, onDismiss: openSelectedRoute) {
+            WatchNoticeCenter(notices: $app.notices) { id, title in
+                openAfterSheet = WatchRoute(sessionId: id, title: title)
+            }
+        }
         .sheet(isPresented: $showFinder) {
-            WatchMessageFinder(store: store) { text in
-                if !store.draft.isEmpty { store.draft += "\n" }
-                store.draft += text
-                readerMode = false
-                showFinder = false
+            WatchMessageFinder(store: store) { text in appendDraft(text); showFinder = false }
+        }
+        .sheet(item: $store.selectedMessage, onDismiss: {
+            if forkSequence != nil { showWork = true }
+        }) { hit in
+            NavigationStack {
+                WatchMessageDetail(hit: hit, client: store.client, sessionID: store.sessionId) { text in
+                    appendDraft(text)
+                    store.selectedMessage = nil
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { store.selectedMessage = nil } label: { Image(systemName: "xmark") }
+                            .accessibilityLabel("关闭消息")
+                    }
+                    if let seq = hit.event.sessionSeq, seq > 0 {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                forkSequence = seq
+                                store.selectedMessage = nil
+                            } label: { Image(systemName: "arrow.triangle.branch") }
+                            .accessibilityLabel("查看此处分支选项")
+                        }
+                    }
+                }
             }
         }
         .confirmationDialog("选择待办", isPresented: $showInbox, titleVisibility: .visible) {
@@ -197,6 +235,20 @@ struct WatchChatSurface: View {
         } message: {
             Text(store.alertMessage ?? "")
         }
+    }
+
+    private func openSelectedRoute() {
+        guard let route = openAfterSheet else { return }
+        openAfterSheet = nil
+        if route.sessionId == store.sessionId {
+            if !store.interactions.isEmpty { openInbox() }
+            else if store.remoteAttention != nil { explainRemote() }
+        } else { app.show(route) }
+    }
+
+    private func appendDraft(_ text: String) {
+        store.draft = DraftEdit.append(text, to: store.draft, quote: false)
+        readerMode = false
     }
 
     private func openInbox() {
@@ -249,12 +301,12 @@ struct WatchChatSurface: View {
             if rows.count > recent.count {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(rows.dropLast(recent.count)) { item in
-                        WatchChatEventRow(event: item.event)
+                        WatchActivityRow(group: item)
                     }
                 }
             }
             ForEach(recent) { item in
-                WatchChatEventRow(event: item.event)
+                WatchActivityRow(group: item)
             }
             WatchLiveMessageView()
             if store.transcript.isEmpty && store.liveText.isEmpty && store.liveReasoning.isEmpty {
@@ -297,13 +349,11 @@ struct WatchChatSurface: View {
                 }
                 compose.disabled(store.sending)
                 if store.canSend || store.sending {
-                    ChatGlassIcon(symbol: store.sending ? "hourglass" : "arrow.up",
-                                  label: store.running ? "选择发送方式" : "发送",
-                                  tint: .blue.opacity(0.65)) {
-                        if store.running { delivery = WatchDelivery(id: store.runRevision) }
-                        else { submit(.queue) }
+                    WatchSendKey(running: store.running, sending: store.sending) { mode in
+                        let choice = WatchDelivery(id: store.runRevision)
+                        if let mode { submit(mode, choice: store.running ? choice : nil) }
+                        else { delivery = choice }
                     }
-                    .disabled(store.sending)
                 } else {
                     ChatGlassIcon(symbol: "mic.fill", label: "语音输入") { showVoiceInput = true }
                 }

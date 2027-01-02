@@ -46,6 +46,8 @@ private struct EdgePositionedTranscript<Content: View>: View {
     // anchors during navigation can pin the estimated, pre-layout extent.
     @State private var position = ScrollPosition(edge: .top)
     @State private var layoutTarget: CGFloat?
+    @State private var reading = ReadingCheckpoint()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView { content() }
@@ -58,6 +60,7 @@ private struct EdgePositionedTranscript<Content: View>: View {
                              height: geo.containerSize.height)
             } action: { old, current in
                 layoutTarget = follow.observe(from: old, to: current)
+                reading.track(current.offset, following: follow.follows)
                 #if WATCH_LAYOUT_SAMPLE
                 WatchLayoutProbe.record(current, follows: follow.follows)
                 #endif
@@ -69,6 +72,17 @@ private struct EdgePositionedTranscript<Content: View>: View {
                 await Task.yield()
                 guard !Task.isCancelled, layoutTarget == target, !follow.interacting else { return }
                 position.scrollTo(edge: .bottom)
+            }
+            .onChange(of: scenePhase) { _, phase in
+                let now = ProcessInfo.processInfo.systemUptime
+                if phase != .active {
+                    reading.suspend(now: now)
+                } else if let saved = reading.resume(now: now) {
+                    layoutTarget = nil
+                    position.scrollTo(y: saved)
+                } else if follow.follows {
+                    position.scrollTo(edge: .bottom)
+                }
             }
             .onScrollPhaseChange { _, phase in
                 let isUser = phase == .tracking || phase == .interacting || phase == .decelerating

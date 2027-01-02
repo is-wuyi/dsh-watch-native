@@ -21,6 +21,10 @@ struct SampleApp: App {
         """#
         model.home = try! JSONDecoder().decode(DSHHome.self, from: Data(json.utf8))
         model.statuses = ["a": DSHSessionStatus(running: true, pendingInput: ["question"])]
+        model.notices.refresh(home: model.home!, states: model.statuses)
+        let result = #"{"type":"assistant/message","sessionSeq":51,"content":[{"type":"text","text":"三条路线已整理好。"}]}"#
+        let event = try! JSONDecoder().decode(DSHChatEvent.self, from: Data(result.utf8))
+        model.notices.received(sessionID: "b", title: "整理沿途照片", event: event)
         return model
     }
 
@@ -42,6 +46,19 @@ struct SampleApp: App {
             let data = try! JSONSerialization.data(withJSONObject: object)
             return try! JSONDecoder().decode(DSHChatEvent.self, from: data)
         }
+        if ProcessInfo.processInfo.environment["SAMPLE_PAGE"] == "tools" {
+            let toolJSON = #"""
+            [{"type":"tool/call","sessionSeq":5,"callId":"a","name":"read"},
+             {"type":"tool/result","sessionSeq":6,"callId":"a","content":[{"type":"text","text":"已查阅"}]},
+             {"type":"tool/call","sessionSeq":7,"callId":"b","name":"grep"},
+             {"type":"tool/result","sessionSeq":8,"callId":"b"},
+             {"type":"tool/call","sessionSeq":9,"callId":"c","name":"read"},
+             {"type":"tool/result","sessionSeq":10,"callId":"c"},
+             {"type":"assistant/message","sessionSeq":11,"content":[{"type":"text","text":"沿溪路线更平缓，往返大约两小时。"}]}]
+            """#
+            store.events += try! JSONDecoder().decode([DSHChatEvent].self, from: Data(toolJSON.utf8))
+            precondition(store.transcript.first { $0.isToolGroup }?.operationCount == 3)
+        }
         store.isConnecting = false
         store.running = true
         return store
@@ -55,13 +72,26 @@ struct SampleApp: App {
                 }
                 .environmentObject(home)
                 .task { await WatchLayoutProbe.settle(page) }
+            } else if page == "inbox" {
+                WatchNoticeCenter(notices: $home.notices) { _, _ in }.task { await WatchLayoutProbe.settle(page) }
+            } else if page == "options" {
+                NavigationStack { WatchSendOptions() }.task { await WatchLayoutProbe.settle(page) }
+            } else if ["work", "legacy"].contains(page) {
+                WatchWorkPanel(store: sample) { _ in }.task { await WatchLayoutProbe.settle(page) }
+            } else if ["timeline", "goal", "queue"].contains(page) {
+                WorkProbePage(page: page, store: sample)
+            } else if page == "message" {
+                NavigationStack {
+                    WatchMessageDetail(hit: WatchMessageMatch.search(sample.events, query: "轻松")[0],
+                                       client: sample.client, sessionID: "preview") { _ in }
+                }.task { await WatchLayoutProbe.settle(page) }
             } else if page == "finder" {
                 WatchMessageFinder(store: sample, query: "木桥") { _ in }
                     .task { await WatchLayoutProbe.settle(page) }
             } else {
                 NavigationStack(path: $path) {
                     Text("DSH").navigationDestination(for: String.self) { _ in
-                        WatchChatSurface(store: sample)
+                        WatchChatSurface(store: sample).environmentObject(home)
                     }
                 }
             }
@@ -134,8 +164,136 @@ enum WatchLayoutProbe {
 }
 
 /// Offline test transport at the URLSession boundary. No requests leave the sample.
+struct WorkProbePage: View {
+    let page: String
+    @StateObject private var model: WatchWorkModel
+    init(page: String, store: ChatStore) {
+        self.page = page
+        _model = StateObject(wrappedValue: WatchWorkModel(store: store))
+    }
+    var body: some View {
+        NavigationStack {
+            if page == "goal" { WatchGoalPanel() }
+            else if page == "queue" { WatchQueuePanel() }
+            else { WatchTimelinePanel() }
+        }
+        .environmentObject(model)
+        .task {
+            await model.read()
+            precondition(model.work?.goal?.revision == 3 && model.work?.tasks.count == 5)
+            await WatchLayoutProbe.settle(page)
+        }
+    }
+}
+
 enum WatchSampleTransport {
+    static let workFixture = #"""
+        {
+          "ok": true,
+          "work": {
+            "capabilities": [
+              "goal.pause",
+              "task.pause",
+              "task.resume",
+              "task.priority",
+              "queue.edit",
+              "queue.remove",
+              "session.fork"
+            ],
+            "sessionId": "preview",
+            "trees": [
+              {
+                "id": "main",
+                "title": "山谷徒步计划"
+              }
+            ],
+            "treeId": "main",
+            "tasks": [
+              {
+                "id": "t1",
+                "title": "准备行程",
+                "status": "active"
+              },
+              {
+                "id": "t2",
+                "parent": "t1",
+                "title": "查验天气和步道",
+                "status": "done",
+                "done": [
+                  1,
+                  1
+                ]
+              },
+              {
+                "id": "t3",
+                "parent": "t1",
+                "title": "比较三条路线",
+                "status": "active",
+                "done": [
+                  2,
+                  3
+                ],
+                "priority": "P1",
+                "note": "已比较北线与南线，正在核对沿溪路线。"
+              },
+              {
+                "id": "t4",
+                "parent": "t1",
+                "title": "确认返程时间",
+                "status": "blocked",
+                "note": "等待确认日落前的车辆班次。"
+              },
+              {
+                "id": "t5",
+                "title": "整理装备清单",
+                "status": "pending"
+              }
+            ],
+            "reports": [
+              {
+                "id": "r1",
+                "summary": "北线较陡，建议优先走沿溪路线。",
+                "at": 10000
+              }
+            ],
+            "goal": {
+              "id": "goal1",
+              "objective": "选出一条日落前能走完的山谷路线，优先平缓好走的路段。",
+              "revision": 3,
+              "phase": "active",
+              "activation": "armed",
+              "roundsStarted": 2,
+              "maxGoalRounds": 6
+            },
+            "queue": [
+              {
+                "id": "q1",
+                "placement": "queued",
+                "text": "再整理一份轻装清单。",
+                "editable": true
+              }
+            ],
+            "running": true
+          }
+        }
+        """#
+
+    static func response(_ request: URLRequest, _ value: String) -> (Data, URLResponse) {
+        (Data(value.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!)
+    }
+
     static func reply(to request: URLRequest) throws -> (Data, URLResponse) {
+        if request.url?.host == "example.invalid", request.httpMethod == "POST" {
+            if request.url?.path == "/api/plugins/work/v1" {
+                if ProcessInfo.processInfo.environment["SAMPLE_PAGE"] == "legacy" { throw URLError(.unsupportedURL) }
+                let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+                precondition(body["op"] as? String == "read" && body["sessionId"] as? String == "preview")
+                return response(request, workFixture)
+            }
+            if request.url?.path == "/api/state" {
+                return response(request, #"{"state":{"queue":[{"id":"q","placement":"queued","content":[{"type":"text","text":"返程时间"}]}],"running":true}}"#)
+            }
+        }
         guard let url = request.url, url.host == "example.invalid",
               url.path == "/api/prompt", request.httpMethod == "POST",
               let data = request.httpBody,

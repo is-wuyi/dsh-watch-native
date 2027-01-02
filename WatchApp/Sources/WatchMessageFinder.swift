@@ -86,13 +86,14 @@ struct WatchMessageFinder: View {
     }
 }
 
-private struct WatchMessageDetail: View {
+struct WatchMessageDetail: View {
     let hit: WatchMessageMatch
     let client: DSHClient
     let sessionID: String
     let insert: (String) -> Void
     @State private var expanded: DSHChatEvent?
     @State private var failed = false
+    @State private var edited: String?
     @State private var loading = false
 
     var body: some View {
@@ -100,19 +101,23 @@ private struct WatchMessageDetail: View {
         let text = WatchMessageMatch.body(message)
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: text).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
                 if message.truncated == true {
                     if failed { Text("完整内容暂不可用").font(.caption2).foregroundStyle(.orange) }
                     Button(loading ? "读取中…" : "读取完整消息") { Task { await expand() } }
                         .disabled(loading)
+                } else if hit.isUser {
+                    TextField("修改文字", text: Binding(get: { edited ?? text }, set: { edited = $0 }))
+                        .lineLimit(2).font(.footnote)
+                    Button("加入草稿") { insert(edited ?? text) }
+                        .disabled((edited ?? text).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Text("编辑副本，不改原消息。仅追加文字，不自动发送。")
+                        .font(.caption2).foregroundStyle(.secondary)
                 } else {
-                    Button(hit.isUser ? "加入草稿" : "引用到草稿") {
-                        let quote = text.components(separatedBy: "\n").map { "> " + $0 }.joined(separator: "\n")
-                        insert(hit.isUser ? text : quote + "\n")
-                    }
-                    .disabled(text.isEmpty)
-                    Text("仅追加文字，不会自动发送").font(.caption2).foregroundStyle(.secondary)
+                    Button("引用到草稿") { insert(DraftEdit.append(text, to: "", quote: true)) }
+                        .disabled(text.isEmpty)
+                    Text("保留原草稿，不自动发送").font(.caption2).foregroundStyle(.secondary)
                 }
+                Text(verbatim: text).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.horizontal, 4)
         }
         .navigationTitle(hit.isUser ? "我的消息" : "DSH 回复")

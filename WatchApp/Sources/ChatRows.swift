@@ -46,6 +46,12 @@ struct WatchMessageCard: View {
         (event.content ?? []).compactMap { $0.type == "file" ? $0.attachment : nil }
     }
 
+    private func openMessage(_ text: String) {
+        guard !store.sending else { return }
+        let id = event.sessionSeq.map(String.init) ?? event.messageId ?? UUID().uuidString
+        store.selectedMessage = WatchMessageMatch(id: id, event: event, snippet: String(text.prefix(72)))
+    }
+
     private var timeText: String? {
         guard let time = event.time, time > 0 else { return nil }
         return WatchDateFormat.messageClock(time)
@@ -96,6 +102,9 @@ struct WatchMessageCard: View {
                 WatchMarkdownText(text: text)
                     .font(.footnote)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onLongPressGesture(minimumDuration: 0.45) { openMessage(text) }
+                    .accessibilityAction(named: Text(isUser ? "编辑副本" : "引用消息")) { openMessage(text) }
             }
             ForEach(fileBlocks) { attachment in
                 Label(attachment.name ?? "文件附件", systemImage: "doc")

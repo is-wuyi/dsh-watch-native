@@ -43,7 +43,8 @@ delivery = probe.with_name("chat-delivery.txt")
 delivery.unlink(missing_ok=True)
 measured = {}
 modes = ("history", "tail", "focus", "voice", "jump", "stay", "stream", "draft", "long", "longJump", "snapshot",
-         "desk", "delivery", "finder", "picker")
+         "desk", "delivery", "finder", "picker", "tools", "inbox", "options", "message",
+         "work", "goal", "timeline", "queue", "legacy")
 for mode in modes:
     probe.unlink(missing_ok=True)
     bottom.unlink(missing_ok=True)

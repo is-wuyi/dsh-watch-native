@@ -18,7 +18,14 @@ final class WatchAppModel: ObservableObject {
     @Published var message: String?
     @Published var loginError: String?
     @Published var isLoggingIn = false
-    @Published var path: [WatchRoute] = []
+    @Published var path: [WatchRoute] = [] {
+        didSet {
+            if mounted?.sessionId != path.last?.sessionId { detach() }
+        }
+    }
+    @Published var notices = WatchNotices()
+    private var mounted: ChatStore?
+
     @Published var showNewSession = false
     @Published var syncMessage = ""
 
@@ -86,6 +93,8 @@ final class WatchAppModel: ObservableObject {
         DSHAuthStore.save(serverURL: normalized, token: token)
         self.serverURL = normalized
         self.token = token
+        detach()
+        notices.clear()
         home = nil
         statuses = [:]
         isLoadingHome = false
@@ -136,7 +145,9 @@ final class WatchAppModel: ObservableObject {
             }
             guard !Task.isCancelled, client === self.client, homeRevision == revision else { return }
         }
-        if !ids.isEmpty { statuses = next }
+        guard !Task.isCancelled, client === self.client, homeRevision == revision else { return }
+        statuses = next
+        notices.refresh(home: home, states: next)
     }
 
     func createSession(in workspace: DSHWorkspace?) async -> WatchRoute? {
@@ -164,6 +175,36 @@ final class WatchAppModel: ObservableObject {
         return nil
     }
 
+    /// Bind the subscription to the navigation route, not transient sheets.
+    /// Leaving this route releases pending requests. A wrist drop does not.
+    func attach(_ store: ChatStore) {
+        guard client === store.client, mounted !== store else { return }
+        detach()
+        notices.markRead(sessionID: store.sessionId)
+        mounted = store
+        store.receiveEvents = { [weak self, weak store] events in
+            guard let self, let store, self.mounted === store else { return }
+            for event in events where !event.type.hasPrefix("live-") && !event.type.hasPrefix("tool/") {
+                self.notices.received(sessionID: store.sessionId, title: store.title, event: event)
+            }
+        }
+        store.start()
+    }
+
+    private func detach() {
+        guard let store = mounted else { return }
+        store.receiveEvents = nil
+        store.stopPolling()
+        notices.disconnected(sessionID: store.sessionId)
+        mounted = nil
+    }
+
+    func show(_ route: WatchRoute) {
+        if let existing = path.firstIndex(where: { $0.sessionId == route.sessionId }) {
+            path = Array(path.prefix(through: existing))
+        } else { path.append(route) }
+    }
+
     func open(_ session: DSHSession) {
         path.append(WatchRoute(sessionId: session.id, title: session.effectiveTitle))
     }
@@ -172,6 +213,8 @@ final class WatchAppModel: ObservableObject {
         DSHAuthStore.clear()
         token = nil
         serverURL = nil
+        detach()
+        notices.clear()
         client = nil
         statuses = [:]
         isLoadingHome = false

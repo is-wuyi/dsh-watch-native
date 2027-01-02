@@ -17,9 +17,11 @@ final class ChatStore: ObservableObject {
 
     @Published var title: String
     @Published var events: [DSHChatEvent] = [] {
-        didSet { transcript = TranscriptRow.make(events) }
+        didSet { transcript = WatchActivityGroup.make(TranscriptRow.make(events)) }
     }
-    private(set) var transcript: [TranscriptRow] = []
+    private(set) var transcript: [WatchActivityGroup] = []
+    @Published var selectedMessage: WatchMessageMatch?
+    var receiveEvents: (([DSHChatEvent]) -> Void)?
     @Published var liveText = ""
     @Published var liveReasoning = ""
     @Published var liveAttemptId: String?
@@ -82,13 +84,23 @@ final class ChatStore: ObservableObject {
                 guard let newSubscriptionId = opened.subscriptionId, !newSubscriptionId.isEmpty else {
                     throw DSHClientError.server(status: 502, message: opened.state ?? "无法打开会话")
                 }
+                guard !Task.isCancelled else {
+                    await client.close(subscriptionId: newSubscriptionId)
+                    return
+                }
                 subscriptionId = newSubscriptionId
                 isConnecting = false
                 errorMessage = nil
                 var after = 0
                 while !Task.isCancelled {
                     let response = try await client.poll(subscriptionId: newSubscriptionId, after: after)
-                    if let events = response.events { handle(events) }
+                    guard !Task.isCancelled else { return }
+                    if let events = response.events {
+                        handle(events)
+                        if events.contains(where: { !$0.type.hasPrefix("live-") && !$0.type.hasPrefix("tool/") }) {
+                            receiveEvents?(events)
+                        }
+                    }
                     after = response.after ?? after
                     if response.state != "open" { break }
                 }
@@ -110,6 +122,8 @@ final class ChatStore: ObservableObject {
             case "snapshot":
                 runRevision &+= 1
                 remoteAttention = nil
+                interactions = []
+                presentedInteraction = nil
                 events = event.events ?? []
                 hasOlder = event.hasMore ?? false
                 if let title = event.title, !title.isEmpty { self.title = title }
@@ -176,7 +190,6 @@ final class ChatStore: ObservableObject {
                 interactions.removeAll { $0.id == id }
                 if presentedInteraction?.id == id {
                     presentedInteraction = nil
-                    if let next = interactions.first { presentedInteraction = next }
                 }
             case "error":
                 errorMessage = event.error?.message ?? "会话出错"
@@ -195,7 +208,7 @@ final class ChatStore: ObservableObject {
         if !interactions.contains(where: { $0.id == interaction.id }) {
             interactions.append(interaction)
         }
-        if presentedInteraction == nil { presentedInteraction = interaction }
+        // Show a badge, not a modal over the reader or an active editor.
     }
 
     private func clearLive() {
@@ -302,7 +315,6 @@ final class ChatStore: ObservableObject {
             interactions.removeAll { $0.id == id }
             if presentedInteraction?.id == id {
                 presentedInteraction = nil
-                if let next = interactions.first { presentedInteraction = next }
             }
             return true
         } catch {
@@ -317,7 +329,6 @@ final class ChatStore: ObservableObject {
             interactions.removeAll { $0.id == id }
             if presentedInteraction?.id == id {
                 presentedInteraction = nil
-                if let next = interactions.first { presentedInteraction = next }
             }
             return true
         } catch {
@@ -332,7 +343,6 @@ final class ChatStore: ObservableObject {
             interactions.removeAll { $0.id == id }
             if presentedInteraction?.id == id {
                 presentedInteraction = nil
-                if let next = interactions.first { presentedInteraction = next }
             }
             return true
         } catch {

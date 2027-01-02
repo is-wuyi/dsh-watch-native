@@ -113,6 +113,28 @@ final class DSHClient {
         return response.state
     }
 
+    func watchWork(sessionID: String, tree: String?) async throws -> WatchWorkData {
+        var body: [String: Any] = ["op": "read", "sessionId": sessionID]
+        if let tree { body["treeId"] = tree }
+        let result: WatchWorkResponse = try await send("POST", "/api/plugins/work/v1", body: body, timeout: 12)
+        guard result.ok, let work = result.work, work.sessionId == sessionID else {
+            throw DSHClientError.decoding("无法核对会话")
+        }
+        return work
+    }
+
+    func queueSnapshot(sessionID: String) async throws -> WatchWorkData {
+        let response: WatchQueueStatus = try await send("POST", "/api/state", body: ["sessionId": sessionID], timeout: 8)
+        return response.readOnly(session: sessionID)
+    }
+
+    func applyWork(sessionID: String, change: WatchWorkChange) async throws -> WatchWorkResponse {
+        let response: WatchWorkResponse = try await send("POST", "/api/plugins/work/v1",
+                                                        body: change.body(sessionID: sessionID), timeout: 25)
+        guard response.ok, response.outcome != nil else { throw DSHClientError.decoding("没有操作回执") }
+        return response
+    }
+
     func open(sessionId: String, watcherId: String) async throws -> DSHOpenResponse {
         try await send("POST", "/api/open", body: ["sessionId": sessionId, "watcherId": watcherId])
     }

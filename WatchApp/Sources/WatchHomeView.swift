@@ -6,6 +6,9 @@ struct WatchHomeView: View {
     @State private var searchText = ""
     @State private var scope = WatchScope.all
     @State private var choosingScope = false
+    @State private var showNotices = false
+    @State private var fromPicker = false
+    @State private var noticeRoute: WatchRoute?
 
     private var preferredWorkspace: DSHWorkspace? {
         guard case .workspace(let id) = scope else { return nil }
@@ -51,7 +54,13 @@ struct WatchHomeView: View {
                 Button { choosingScope = true } label: {
                     Image(systemName: scope == .all ? "line.3.horizontal" : "line.3.horizontal.decrease.circle.fill")
                 }
-                .accessibilityLabel("切换工作区与设置")
+                .overlay(alignment: .topTrailing) {
+                    if app.notices.unreadCount > 0 {
+                        Circle().fill(.orange).frame(width: 6, height: 6).offset(x: 2, y: -2)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .accessibilityLabel("工作区、设置与 \(app.notices.unreadCount) 条未读提醒")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { app.showNewSession = true } label: { Image(systemName: "plus") }
@@ -60,7 +69,17 @@ struct WatchHomeView: View {
         }
         .refreshable { await app.loadHome() }
         .overlay { if app.home == nil && app.isLoadingHome { ProgressView() } }
-        .task { if app.home == nil { await app.loadHome() } }
+        .task(id: scenePhase) {
+            guard scenePhase == .active, app.client != nil else { return }
+            if app.home == nil { await app.loadHome() }
+            // Passive foreground refresh only. Do not bind inactive chats,
+            // keep an always-on socket, or wake the watch in the background.
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(35)) } catch { return }
+                guard !Task.isCancelled, app.path.isEmpty else { return }
+                if searchText.isEmpty && !choosingScope && !app.showNewSession { await app.loadHome() }
+            }
+        }
         .task(id: app.homeRevision) { await app.checkActiveSessions() }
         .onChange(of: scenePhase) { old, phase in
             if old != .active, phase == .active, app.path.isEmpty { Task { await app.loadHome() } }
@@ -69,7 +88,18 @@ struct WatchHomeView: View {
             if case .workspace = scope, preferredWorkspace == nil { scope = .all }
         }
         .sheet(isPresented: $app.showNewSession) { WatchNewSessionView(preferred: preferredWorkspace) }
-        .sheet(isPresented: $choosingScope) { WatchWorkspacePicker(scope: $scope) }
+        .sheet(isPresented: $choosingScope, onDismiss: {
+            if fromPicker { fromPicker = false; showNotices = true }
+        }) {
+            WatchWorkspacePicker(scope: $scope) { fromPicker = true; choosingScope = false }
+        }
+        .sheet(isPresented: $showNotices, onDismiss: {
+            if let route = noticeRoute { noticeRoute = nil; app.show(route) }
+        }) {
+            WatchNoticeCenter(notices: $app.notices) { id, title in
+                noticeRoute = WatchRoute(sessionId: id, title: title)
+            }
+        }
         #if WATCH_LAYOUT_SAMPLE
         .task {
             if ProcessInfo.processInfo.environment["SAMPLE_PAGE"] == "picker" { choosingScope = true }
@@ -82,11 +112,20 @@ private struct WatchWorkspacePicker: View {
     @EnvironmentObject private var app: WatchAppModel
     @Environment(\.dismiss) private var dismiss
     @Binding var scope: WatchScope
+    let openNotices: () -> Void
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
+                    Button(action: openNotices) {
+                        HStack {
+                            Image(systemName: "bell.fill").foregroundStyle(.orange)
+                            Text("提醒中心").font(.footnote)
+                            Spacer()
+                            if app.notices.unreadCount > 0 { Text(String(app.notices.unreadCount)).foregroundStyle(.orange) }
+                        }
+                    }
                     choice("全部会话", .all, "bubble.left.and.bubble.right")
                     choice("活动中", .running, "waveform")
                     choice("已置顶", .pinned, "pin.fill")
@@ -216,9 +255,18 @@ struct WatchSettingsView: View {
     @EnvironmentObject private var app: WatchAppModel
     @Environment(\.dismiss) private var dismiss
     @State private var showLogoutConfirm = false
+    @AppStorage(WatchSendPreference.key) private var preference = WatchSendPreference.choose
 
     var body: some View {
         List {
+            Section("聊天") {
+                NavigationLink { WatchSendOptions() } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("运行中发送").font(.footnote)
+                        Text(preference.title).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            }
             Section("连接") {
                 LabeledContent("服务器", value: DSHAuthStore.loadServerURL().host ?? "—")
                 if !app.syncMessage.isEmpty {

@@ -42,6 +42,15 @@ jobs:
           "$RUNNER_TEMP/test-follow"
           swiftc Shared/Source/Models.swift WatchApp/Sources/WatchDesk.swift tests/WatchDeskTests.swift -o "$RUNNER_TEMP/test-desk"
           "$RUNNER_TEMP/test-desk"
+          watch=WatchApp/Sources
+          swiftc Shared/Source/Models.swift "$watch/TranscriptRow.swift" "$watch/WatchActivityGroup.swift" tests/WatchActivityTests.swift -o "$RUNNER_TEMP/test-fold"
+          "$RUNNER_TEMP/test-fold"
+          swiftc Shared/Source/Models.swift "$watch/WatchNotices.swift" tests/WatchNoticesTests.swift -o "$RUNNER_TEMP/test-inbox"
+          "$RUNNER_TEMP/test-inbox"
+          swiftc Shared/Source/Models.swift "$watch/WatchFlow.swift" tests/WatchFlowTests.swift -o "$RUNNER_TEMP/test-flow"
+          "$RUNNER_TEMP/test-flow"
+          swiftc Shared/Source/WatchWorkData.swift tests/WatchWorkDataTests.swift -o "$RUNNER_TEMP/test-work"
+          "$RUNNER_TEMP/test-work"
 
       - name: Install XcodeGen (prebuilt)
         run: |
