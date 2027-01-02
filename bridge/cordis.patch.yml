@@ -1,0 +1,3 @@
+- insert:
+    - id: watch-work
+      name: '@local/dsh-watch-work'

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Watch tasks and goals",
+    "description": "View tasks, reports, goals and queued messages as an authenticated owner from the watch chat menu. Confirmed actions such as resuming goals or retrying a turn can incur model costs. Requires a protected proxy mapping. Disabling removes these controls, not basic chat."
+  }
+}
